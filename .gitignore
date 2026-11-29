@@ -18,3 +18,5 @@ next-env.d.ts
 
 # 运行时切字用的源字体（由 scripts/fetch-fonts.mjs 获取）
 assets/fonts/*.ttf
+
+docs/visitor-tracking-plan.md

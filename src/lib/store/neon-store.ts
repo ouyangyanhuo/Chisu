@@ -2,10 +2,15 @@ import { neon } from "@neondatabase/serverless";
 import { MAX_ANSWER } from "@/lib/types";
 import type {
   AdminQuestion,
+  DeviceMeta,
   NewQuestion,
+  NewVisitorSighting,
+  ProxySignal,
   Question,
   QuestionStatus,
+  SightingSource,
   Stats,
+  VisitorSighting,
 } from "@/lib/types";
 
 type Row = {
@@ -22,7 +27,31 @@ type AdminRow = Row & {
   ip_address?: string | null;
   ip_hash?: string | null;
   ip_region?: string | null;
+  ip_asn?: string | null;
+  ip_timezone?: string | null;
   user_agent?: string | null;
+  visitor_hash?: string | null;
+  client_id?: string | null;
+  device_hash?: string | null;
+  device_meta?: unknown;
+  webrtc_ips?: unknown;
+  first_referrer?: string | null;
+  landing_path?: string | null;
+  proxy_signals?: unknown;
+};
+
+type SightingRow = {
+  id: string;
+  visitor_hash: string;
+  client_id: string | null;
+  ip_address: string;
+  ip_hash: string;
+  ip_region: string | null;
+  ip_asn: string | null;
+  ip_timezone: string | null;
+  user_agent: string | null;
+  source: string;
+  seen_at: string | Date;
 };
 
 let cached: ReturnType<typeof neon> | null = null;
@@ -43,6 +72,18 @@ function iso(value: string | Date | null): string | null {
     : new Date(value).toISOString();
 }
 
+function parseJsonField<T>(value: unknown, fallback: T): T {
+  if (value === null || value === undefined) return fallback;
+  if (typeof value === "string") {
+    try {
+      return JSON.parse(value) as T;
+    } catch {
+      return fallback;
+    }
+  }
+  return value as T;
+}
+
 function map(row: Row): Question {
   return {
     id: row.id,
@@ -56,12 +97,47 @@ function map(row: Row): Question {
 }
 
 function mapAdmin(row: AdminRow): AdminQuestion {
+  const webrtc = parseJsonField<unknown>(row.webrtc_ips, []);
+  const signals = parseJsonField<unknown>(row.proxy_signals, []);
+  const deviceMeta = parseJsonField<DeviceMeta | null>(row.device_meta, null);
+
   return {
     ...map(row),
     ip: row.ip_address ?? null,
     ipHash: row.ip_hash ?? null,
     ipRegion: row.ip_region ?? null,
+    ipAsn: row.ip_asn ?? null,
+    ipTimezone: row.ip_timezone ?? null,
     userAgent: row.user_agent ?? null,
+    visitorHash: row.visitor_hash ?? null,
+    clientId: row.client_id ?? null,
+    deviceHash: row.device_hash ?? null,
+    deviceMeta:
+      deviceMeta && typeof deviceMeta === "object" && !Array.isArray(deviceMeta)
+        ? deviceMeta
+        : null,
+    webrtcIps: Array.isArray(webrtc)
+      ? webrtc.filter((v): v is string => typeof v === "string")
+      : [],
+    firstReferrer: row.first_referrer ?? null,
+    landingPath: row.landing_path ?? null,
+    proxySignals: Array.isArray(signals) ? (signals as ProxySignal[]) : [],
+  };
+}
+
+function mapSighting(row: SightingRow): VisitorSighting {
+  return {
+    id: row.id,
+    visitorHash: row.visitor_hash,
+    clientId: row.client_id ?? null,
+    ip: row.ip_address,
+    ipHash: row.ip_hash,
+    ipRegion: row.ip_region ?? null,
+    ipAsn: row.ip_asn ?? null,
+    ipTimezone: row.ip_timezone ?? null,
+    userAgent: row.user_agent ?? null,
+    source: row.source === "submit" ? "submit" : ("visit" as SightingSource),
+    seenAt: iso(row.seen_at) ?? new Date().toISOString(),
   };
 }
 
@@ -96,23 +172,56 @@ export async function listAll(): Promise<AdminQuestion[]> {
     const rows = (await db()`
       select
         id, body, nickname, status, answer, answered_at, created_at,
-        ip_address, ip_hash, ip_region, user_agent
+        ip_address, ip_hash, ip_region, ip_asn, ip_timezone, user_agent,
+        visitor_hash, client_id, device_hash, device_meta,
+        webrtc_ips, first_referrer, landing_path, proxy_signals
       from questions
       order by created_at desc
       limit 200
     `) as unknown as AdminRow[];
     return rows.map(mapAdmin);
   } catch (error) {
-    // 兼容尚未执行新列迁移的旧库，确保后台依旧可正常访问
+    // 兼容尚未执行新追踪列迁移的旧库，逐级降级，确保后台依旧可正常访问
     const msg = String(error);
+    const missingExtended =
+      msg.includes("device_hash") ||
+      msg.includes("device_meta") ||
+      msg.includes("client_id") ||
+      msg.includes("webrtc_ips") ||
+      msg.includes("ip_asn") ||
+      msg.includes("ip_timezone") ||
+      msg.includes("first_referrer") ||
+      msg.includes("landing_path") ||
+      msg.includes("proxy_signals");
+
+    if (missingExtended) {
+      console.warn("[store] extended tracking columns missing, fallback listAll");
+      try {
+        const rows = (await db()`
+          select
+            id, body, nickname, status, answer, answered_at, created_at,
+            ip_address, ip_hash, ip_region, user_agent, visitor_hash
+          from questions
+          order by created_at desc
+          limit 200
+        `) as unknown as AdminRow[];
+        return rows.map(mapAdmin);
+      } catch {
+        // 进一步降级到最老表结构
+      }
+    }
+
     if (
+      !missingExtended &&
       !msg.includes("ip_address") &&
       !msg.includes("ip_region") &&
-      !msg.includes("user_agent")
+      !msg.includes("user_agent") &&
+      !msg.includes("visitor_hash")
     ) {
       throw error;
     }
-    console.warn("[store] IP tracking columns missing, fallback listAll");
+
+    console.warn("[store] IP tracking columns missing, fallback basic listAll");
     const rows = (await db()`
       select id, body, nickname, status, answer, answered_at, created_at, ip_hash
       from questions
@@ -224,15 +333,29 @@ export async function hitRateCounter(
 }
 
 export async function createQuestion(input: NewQuestion): Promise<Question> {
+  const deviceMetaJson = input.deviceMeta ? JSON.stringify(input.deviceMeta) : null;
+  const webrtcJson =
+    input.webrtcIps && input.webrtcIps.length > 0
+      ? JSON.stringify(input.webrtcIps)
+      : null;
+  const proxyJson =
+    input.proxySignals && input.proxySignals.length > 0
+      ? JSON.stringify(input.proxySignals)
+      : null;
+
   try {
     const rows = (await db()`
       insert into questions (
         body, nickname, status, ip_hash, visitor_hash,
-        ip_address, ip_region, user_agent
+        ip_address, ip_region, ip_asn, ip_timezone, user_agent,
+        client_id, device_hash, device_meta,
+        webrtc_ips, first_referrer, landing_path, proxy_signals
       )
       values (
         ${input.body}, ${input.nickname}, 'pending', ${input.ipHash}, ${input.visitorHash},
-        ${input.ip}, ${input.ipRegion}, ${input.userAgent}
+        ${input.ip}, ${input.ipRegion}, ${input.ipAsn ?? null}, ${input.ipTimezone ?? null}, ${input.userAgent},
+        ${input.clientId ?? null}, ${input.deviceHash ?? null}, ${deviceMetaJson}::jsonb,
+        ${webrtcJson}::jsonb, ${input.firstReferrer ?? null}, ${input.landingPath ?? null}, ${proxyJson}::jsonb
       )
       returning id, body, nickname, status, answer, answered_at, created_at
     `) as unknown as Row[];
@@ -240,6 +363,15 @@ export async function createQuestion(input: NewQuestion): Promise<Question> {
   } catch (error) {
     const msg = String(error);
     const missingColumn =
+      msg.includes("device_hash") ||
+      msg.includes("device_meta") ||
+      msg.includes("client_id") ||
+      msg.includes("webrtc_ips") ||
+      msg.includes("ip_asn") ||
+      msg.includes("ip_timezone") ||
+      msg.includes("first_referrer") ||
+      msg.includes("landing_path") ||
+      msg.includes("proxy_signals") ||
       msg.includes("ip_address") ||
       msg.includes("ip_region") ||
       msg.includes("user_agent") ||
@@ -249,22 +381,113 @@ export async function createQuestion(input: NewQuestion): Promise<Question> {
     console.warn("[store] optional columns missing, fallback insert:", msg);
     try {
       const rows = (await db()`
-        insert into questions (body, nickname, status, ip_hash, visitor_hash)
+        insert into questions (
+          body, nickname, status, ip_hash, visitor_hash,
+          ip_address, ip_region, user_agent
+        )
         values (
-          ${input.body}, ${input.nickname}, 'pending', ${input.ipHash}, ${input.visitorHash}
+          ${input.body}, ${input.nickname}, 'pending', ${input.ipHash}, ${input.visitorHash},
+          ${input.ip}, ${input.ipRegion}, ${input.userAgent}
         )
         returning id, body, nickname, status, answer, answered_at, created_at
       `) as unknown as Row[];
       return map(rows[0]);
-    } catch (innerError) {
-      if (!String(innerError).includes("visitor_hash")) throw innerError;
-      const rows = (await db()`
-        insert into questions (body, nickname, status, ip_hash)
-        values (${input.body}, ${input.nickname}, 'pending', ${input.ipHash})
-        returning id, body, nickname, status, answer, answered_at, created_at
-      `) as unknown as Row[];
-      return map(rows[0]);
+    } catch (midError) {
+      const midMsg = String(midError);
+      if (
+        !midMsg.includes("ip_address") &&
+        !midMsg.includes("ip_region") &&
+        !midMsg.includes("user_agent") &&
+        !midMsg.includes("visitor_hash")
+      ) {
+        throw midError;
+      }
+      try {
+        const rows = (await db()`
+          insert into questions (body, nickname, status, ip_hash, visitor_hash)
+          values (
+            ${input.body}, ${input.nickname}, 'pending', ${input.ipHash}, ${input.visitorHash}
+          )
+          returning id, body, nickname, status, answer, answered_at, created_at
+        `) as unknown as Row[];
+        return map(rows[0]);
+      } catch (innerError) {
+        if (!String(innerError).includes("visitor_hash")) throw innerError;
+        const rows = (await db()`
+          insert into questions (body, nickname, status, ip_hash)
+          values (${input.body}, ${input.nickname}, 'pending', ${input.ipHash})
+          returning id, body, nickname, status, answer, answered_at, created_at
+        `) as unknown as Row[];
+        return map(rows[0]);
+      }
     }
+  }
+}
+
+/**
+ * 记录访客轨迹（投信 / 回访 /api/mine）。
+ * 对回访（visit）按「同一 visitor_hash + ip_address 30 分钟内」自动去重，避免高频刷新撑爆表；
+ * 一旦换了 IP 会立刻落库。
+ */
+export async function recordVisitorSighting(
+  input: NewVisitorSighting,
+): Promise<void> {
+  if (!input.visitorHash || !input.ip || input.ip === "unknown") return;
+
+  try {
+    if (input.source === "visit") {
+      await db()`
+        insert into visitor_sightings (
+          visitor_hash, client_id, ip_address, ip_hash,
+          ip_region, ip_asn, ip_timezone, user_agent, source
+        )
+        select
+          ${input.visitorHash}, ${input.clientId ?? null}, ${input.ip}, ${input.ipHash},
+          ${input.ipRegion}, ${input.ipAsn}, ${input.ipTimezone}, ${input.userAgent}, 'visit'
+        where not exists (
+          select 1 from visitor_sightings
+          where visitor_hash = ${input.visitorHash}
+            and ip_address = ${input.ip}
+            and source = 'visit'
+            and seen_at > now() - interval '30 minutes'
+        )
+      `;
+      return;
+    }
+
+    await db()`
+      insert into visitor_sightings (
+        visitor_hash, client_id, ip_address, ip_hash,
+        ip_region, ip_asn, ip_timezone, user_agent, source
+      )
+      values (
+        ${input.visitorHash}, ${input.clientId ?? null}, ${input.ip}, ${input.ipHash},
+        ${input.ipRegion}, ${input.ipAsn}, ${input.ipTimezone}, ${input.userAgent}, 'submit'
+      )
+    `;
+  } catch (error) {
+    // 尚未建表时静默跳过，不影响投信或 /api/mine
+    if (String(error).includes("visitor_sightings")) return;
+    console.warn("[store] recordVisitorSighting failed:", error);
+  }
+}
+
+export async function listVisitorSightings(
+  limit = 1000,
+): Promise<VisitorSighting[]> {
+  try {
+    const rows = (await db()`
+      select
+        id, visitor_hash, client_id, ip_address, ip_hash,
+        ip_region, ip_asn, ip_timezone, user_agent, source, seen_at
+      from visitor_sightings
+      order by seen_at desc
+      limit ${limit}
+    `) as unknown as SightingRow[];
+    return rows.map(mapSighting);
+  } catch (error) {
+    if (String(error).includes("visitor_sightings")) return [];
+    throw error;
   }
 }
 

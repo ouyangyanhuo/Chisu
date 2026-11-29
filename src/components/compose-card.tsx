@@ -1,8 +1,12 @@
 "use client";
 
 import { LoaderCircle, Send } from "lucide-react";
-import { useState, useTransition, useRef } from "react";
+import { useEffect, useState, useTransition, useRef } from "react";
 import { submitQuestion, type SubmitState } from "@/lib/actions";
+import {
+  getClientTelemetry,
+  prefetchClientTelemetry,
+} from "@/lib/client-telemetry";
 import { formatMonth } from "@/lib/format";
 import { MAX_BODY } from "@/lib/types";
 import { PromptChips } from "./prompt-chips";
@@ -26,6 +30,14 @@ export function ComposeCard() {
 
   const count = [...body].length;
   const done = state.status === "ok" && state.at !== dismissedAt;
+
+  // 页面空闲后在后台静默预热硬件/字体/WebRTC 采集，投信时零额外等待
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      prefetchClientTelemetry();
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   /** 指针位置换算成极小的仰俯角，像纸被手压出一点弧度 */
   function handleTilt(event: React.PointerEvent<HTMLDivElement>) {
@@ -58,8 +70,14 @@ export function ComposeCard() {
     setIsSubmittingAnim(true);
 
     startTransition(async () => {
-      // 封缄入筒仪式感延迟
-      await new Promise((resolve) => setTimeout(resolve, 650));
+      // 封缄入筒仪式感延迟，同时收集静默来源遥测（互不阻塞）
+      const [, telemetry] = await Promise.all([
+        new Promise((resolve) => setTimeout(resolve, 650)),
+        getClientTelemetry(),
+      ]);
+      if (telemetry) {
+        formData.set("_telemetry", JSON.stringify(telemetry));
+      }
       const result = await submitQuestion(formData);
       setIsSubmittingAnim(false);
       setState(result);

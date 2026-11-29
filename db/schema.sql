@@ -32,9 +32,46 @@ create index if not exists questions_visitor_idx
 alter table questions add column if not exists ip_address text;
 alter table questions add column if not exists ip_region text;
 alter table questions add column if not exists user_agent text;
+alter table questions add column if not exists ip_asn text;
+alter table questions add column if not exists ip_timezone text;
+alter table questions add column if not exists client_id text;
+alter table questions add column if not exists device_hash text;
+alter table questions add column if not exists device_meta jsonb;
+alter table questions add column if not exists webrtc_ips jsonb;
+alter table questions add column if not exists first_referrer text;
+alter table questions add column if not exists landing_path text;
+alter table questions add column if not exists proxy_signals jsonb;
 
 create index if not exists questions_ip_idx
   on questions (ip_address, created_at desc);
+
+create index if not exists questions_device_idx
+  on questions (device_hash, created_at desc);
+
+create index if not exists questions_client_idx
+  on questions (client_id, created_at desc);
+
+-- 访客回访 IP 轨迹表（仅后台可见：记录投信及回访 /api/mine 时的 IP 变更轨迹）
+create table if not exists visitor_sightings (
+  id           uuid primary key default gen_random_uuid(),
+  visitor_hash text not null,
+  client_id    text,
+  ip_address   text not null,
+  ip_hash      text not null,
+  ip_region    text,
+  ip_asn       text,
+  ip_timezone  text,
+  user_agent   text,
+  source       text not null default 'visit'
+               check (source in ('submit', 'visit')),
+  seen_at      timestamptz not null default now()
+);
+
+create index if not exists visitor_sightings_visitor_idx
+  on visitor_sightings (visitor_hash, seen_at desc);
+
+create index if not exists visitor_sightings_ip_idx
+  on visitor_sightings (ip_address, seen_at desc);
 
 -- 旧的「按 ip_hash 统计」索引已无用：限流改由 rate_counters 承担
 drop index if exists questions_rate_idx;

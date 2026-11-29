@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { PaperScene } from "@/components/paper-scene";
 import { ToastContainer } from "@/components/toast";
+import { FirstTouchTracker } from "@/components/first-touch-tracker";
 
 export const metadata: Metadata = {
   title: "尺素 · 不必具名",
@@ -82,6 +83,7 @@ export default function RootLayout({
         />
       </head>
       <body className="grain min-h-dvh antialiased">
+        <FirstTouchTracker />
         <PaperScene />
         {children}
         <ToastContainer />

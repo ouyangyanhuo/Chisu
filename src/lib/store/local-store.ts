@@ -2,10 +2,14 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import type {
   AdminQuestion,
+  DeviceMeta,
   NewQuestion,
+  NewVisitorSighting,
+  ProxySignal,
   Question,
   QuestionStatus,
   Stats,
+  VisitorSighting,
 } from "@/lib/types";
 import type { RateCounterEntry, RateCounterReading } from "./neon-store";
 
@@ -15,12 +19,22 @@ interface StoredQuestion extends Question {
   ip?: string | null;
   ipHash?: string | null;
   ipRegion?: string | null;
+  ipAsn?: string | null;
+  ipTimezone?: string | null;
   userAgent?: string | null;
   visitorHash?: string | null;
+  clientId?: string | null;
+  deviceHash?: string | null;
+  deviceMeta?: DeviceMeta | null;
+  webrtcIps?: string[];
+  firstReferrer?: string | null;
+  landingPath?: string | null;
+  proxySignals?: ProxySignal[];
 }
 
 interface Shape {
   questions: StoredQuestion[];
+  sightings?: VisitorSighting[];
 }
 
 let lock: Promise<unknown> = Promise.resolve();
@@ -104,9 +118,10 @@ async function read(): Promise<Shape> {
     const raw = await fs.readFile(FILE, "utf8");
     const parsed = JSON.parse(raw) as Shape;
     if (!Array.isArray(parsed.questions)) throw new Error("corrupt");
+    if (!Array.isArray(parsed.sightings)) parsed.sightings = [];
     return parsed;
   } catch {
-    const fresh: Shape = { questions: seed() };
+    const fresh: Shape = { questions: seed(), sightings: [] };
     await write(fresh);
     return fresh;
   }
@@ -196,13 +211,73 @@ export async function createQuestion(input: NewQuestion): Promise<Question> {
       ip: input.ip,
       ipHash: input.ipHash,
       ipRegion: input.ipRegion,
+      ipAsn: input.ipAsn ?? null,
+      ipTimezone: input.ipTimezone ?? null,
       userAgent: input.userAgent,
       visitorHash: input.visitorHash,
+      clientId: input.clientId ?? null,
+      deviceHash: input.deviceHash ?? null,
+      deviceMeta: input.deviceMeta ?? null,
+      webrtcIps: input.webrtcIps ?? [],
+      firstReferrer: input.firstReferrer ?? null,
+      landingPath: input.landingPath ?? null,
+      proxySignals: input.proxySignals ?? [],
     };
     data.questions.unshift(row);
     await write(data);
     return strip(row);
   });
+}
+
+export async function recordVisitorSighting(
+  input: NewVisitorSighting,
+): Promise<void> {
+  if (!input.visitorHash || !input.ip || input.ip === "unknown") return;
+
+  await serial(async () => {
+    const data = await read();
+    const sightings = data.sightings ?? [];
+    const now = Date.now();
+
+    if (input.source === "visit") {
+      const dup = sightings.find(
+        (s) =>
+          s.visitorHash === input.visitorHash &&
+          s.ip === input.ip &&
+          s.source === "visit" &&
+          now - Date.parse(s.seenAt) < 30 * 60 * 1000,
+      );
+      if (dup) return;
+    }
+
+    sightings.unshift({
+      id: crypto.randomUUID(),
+      visitorHash: input.visitorHash,
+      clientId: input.clientId ?? null,
+      ip: input.ip,
+      ipHash: input.ipHash,
+      ipRegion: input.ipRegion,
+      ipAsn: input.ipAsn,
+      ipTimezone: input.ipTimezone,
+      userAgent: input.userAgent,
+      source: input.source,
+      seenAt: new Date(now).toISOString(),
+    });
+
+    // 本地文件最多留最近 2000 条轨迹
+    data.sightings = sightings.slice(0, 2000);
+    await write(data);
+  });
+}
+
+export async function listVisitorSightings(
+  limit = 1000,
+): Promise<VisitorSighting[]> {
+  const data = await read();
+  const sightings = data.sightings ?? [];
+  return [...sightings]
+    .sort((a, b) => Date.parse(b.seenAt) - Date.parse(a.seenAt))
+    .slice(0, limit);
 }
 
 export async function setStatus(
@@ -258,7 +333,17 @@ function toAdmin(row: StoredQuestion): AdminQuestion {
     ip: row.ip ?? null,
     ipHash: row.ipHash ?? null,
     ipRegion: row.ipRegion ?? null,
+    ipAsn: row.ipAsn ?? null,
+    ipTimezone: row.ipTimezone ?? null,
     userAgent: row.userAgent ?? null,
+    visitorHash: row.visitorHash ?? null,
+    clientId: row.clientId ?? null,
+    deviceHash: row.deviceHash ?? null,
+    deviceMeta: row.deviceMeta ?? null,
+    webrtcIps: Array.isArray(row.webrtcIps) ? row.webrtcIps : [],
+    firstReferrer: row.firstReferrer ?? null,
+    landingPath: row.landingPath ?? null,
+    proxySignals: Array.isArray(row.proxySignals) ? row.proxySignals : [],
   };
 }
 

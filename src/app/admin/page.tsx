@@ -6,8 +6,15 @@ import {
 } from "@/lib/admin-actions";
 import { isDevOpen, requireAdmin } from "@/lib/auth";
 import { formatDay, formatStamp, toCn } from "@/lib/format";
-import { getStats, listAll, type QuestionStatus } from "@/lib/store";
+import {
+  getStats,
+  listAll,
+  listVisitorSightings,
+  type QuestionStatus,
+} from "@/lib/store";
+import { buildVisitorClusters } from "@/lib/tracking";
 import { AdminReplyBox } from "@/components/admin-reply-box";
+import { AdminTracePanel } from "@/components/admin-trace-panel";
 import { Seal } from "@/components/stamp-badge";
 import { ThemeToggle } from "@/components/theme-toggle";
 
@@ -54,20 +61,37 @@ function StatusTag({ status }: { status: QuestionStatus }) {
 export default async function AdminPage({
   searchParams,
 }: {
-  searchParams: Promise<{ id?: string; tab?: string; ip?: string }>;
+  searchParams: Promise<{
+    id?: string;
+    tab?: string;
+    ip?: string;
+    cluster?: string;
+  }>;
 }) {
   await requireAdmin();
 
-  const { id, tab, ip: rawFilterIp } = await searchParams;
+  const { id, tab, ip: rawFilterIp, cluster: rawFilterCluster } = await searchParams;
   const filterIp = rawFilterIp?.trim() || "";
-  const [allLetters, stats] = await Promise.all([listAll(), getStats()]);
+  const filterCluster = rawFilterCluster?.trim() || "";
 
-  // 统计同一来源（优先按明文 IP，老数据按 ipHash）在当前列表中的累计投信数，便于一眼识别恶意刷屏
-  const sourceCounts = new Map<string, number>();
-  for (const item of allLetters) {
-    const key = item.ip || item.ipHash;
-    if (key) sourceCounts.set(key, (sourceCounts.get(key) ?? 0) + 1);
-  }
+  const [allLetters, stats, sightings] = await Promise.all([
+    listAll(),
+    getStats(),
+    listVisitorSightings(),
+  ]);
+
+  // 多因子传递聚类：基于 Cookie / LocalStorage / 设备指纹把多封信与回访 IP 串成来客簇
+  const { clustersById, clusterByQuestionId } = buildVisitorClusters(
+    allLetters,
+    sightings,
+  );
+
+  const selectedCluster = filterCluster
+    ? (clustersById.get(filterCluster) ?? null)
+    : null;
+  const clusterQuestionSet = selectedCluster
+    ? new Set(selectedCluster.questionIds)
+    : null;
 
   const currentTab = (tab || "all") as "all" | "pending" | "published" | "hidden";
   const tabLetters =
@@ -75,9 +99,16 @@ export default async function AdminPage({
       ? allLetters
       : allLetters.filter((l) => l.status === currentTab);
 
-  const letters = filterIp
-    ? tabLetters.filter((l) => l.ip === filterIp || l.ipHash === filterIp)
-    : tabLetters;
+  const letters = clusterQuestionSet
+    ? tabLetters.filter((l) => clusterQuestionSet.has(l.id))
+    : filterIp
+      ? tabLetters.filter(
+          (l) =>
+            l.ip === filterIp ||
+            l.ipHash === filterIp ||
+            l.webrtcIps.includes(filterIp),
+        )
+      : tabLetters;
 
   // 只在当前筛选里找：否则切到「已示」时，右栏还可能停着一封已经不在左栏的信
   const active =
@@ -86,10 +117,9 @@ export default async function AdminPage({
     letters[0] ??
     null;
 
-  const activeSourceKey = active ? active.ip || active.ipHash : null;
-  const activeSourceCount = activeSourceKey
-    ? (sourceCounts.get(activeSourceKey) ?? 0)
-    : 0;
+  const activeCluster = active
+    ? (clusterByQuestionId.get(active.id) ?? null)
+    : null;
 
   const counts: Record<Tab, number> = {
     all: allLetters.length,
@@ -168,7 +198,24 @@ export default async function AdminPage({
           </nav>
 
           <div className="max-h-[45dvh] overflow-y-auto lg:max-h-none lg:min-h-0 lg:flex-1 lg:overscroll-contain">
-            {filterIp && (
+            {selectedCluster && (
+              <div className="flex items-center justify-between gap-2 border-b border-seal/30 bg-seal/[0.06] px-4 py-2 text-[11px] text-seal">
+                <span className="truncate font-song">
+                  同客所拣：共{toCn(letters.length)}通 · 涉{" "}
+                  <span className="font-mono">{selectedCluster.distinctIps.length}</span>{" "}
+                  IP
+                  {selectedCluster.hasReturnVisitNewIp && " · 含回访新IP"}
+                </span>
+                <Link
+                  href={`/admin?tab=${currentTab}`}
+                  className="shrink-0 font-song underline underline-offset-2 hover:text-seal-deep"
+                >
+                  撤拣 ×
+                </Link>
+              </div>
+            )}
+
+            {!selectedCluster && filterIp && (
               <div className="flex items-center justify-between gap-2 border-b border-seal/30 bg-seal/[0.06] px-4 py-2 font-mono text-[11px] text-seal">
                 <span className="truncate font-song" title={filterIp}>
                   溯源所拣：
@@ -192,11 +239,22 @@ export default async function AdminPage({
               <ul>
                 {letters.map((l) => {
                   const selected = active?.id === l.id;
-                  const srcKey = l.ip || l.ipHash;
-                  const repeatCount = srcKey ? (sourceCounts.get(srcKey) ?? 0) : 0;
-                  const href = filterIp
-                    ? `/admin?id=${l.id}&tab=${currentTab}&ip=${encodeURIComponent(filterIp)}`
-                    : `/admin?id=${l.id}&tab=${currentTab}`;
+                  const cluster = clusterByQuestionId.get(l.id);
+                  const repeatCount = cluster?.letterCount ?? 1;
+                  const hasWebrtcLeak = l.proxySignals.some(
+                    (s) => s.code === "webrtc_leak",
+                  );
+                  const hasProxy = l.proxySignals.length > 0;
+                  const hasMultiIp = (cluster?.distinctIps.length ?? 0) > 1;
+
+                  const queryParts = [`id=${l.id}`, `tab=${currentTab}`];
+                  if (selectedCluster) {
+                    queryParts.push(`cluster=${encodeURIComponent(selectedCluster.clusterId)}`);
+                  } else if (filterIp) {
+                    queryParts.push(`ip=${encodeURIComponent(filterIp)}`);
+                  }
+                  const href = `/admin?${queryParts.join("&")}`;
+
                   return (
                     <li key={l.id} className="border-b border-rule/60">
                       {/* 焦点环收进框内，免得被滚动容器裁掉 */}
@@ -209,11 +267,26 @@ export default async function AdminPage({
                             : "border-l-transparent hover:bg-paper/50"
                         }`}
                       >
-                        <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center justify-between gap-2">
                           <span className="font-song text-label tracking-[0.08em] text-ink-faint">
                             {formatDay(l.createdAt)}
                           </span>
-                          <StatusTag status={l.status} />
+                          <div className="flex items-center gap-1.5">
+                            {hasWebrtcLeak ? (
+                              <span className="border border-seal/60 bg-seal/10 px-1 font-hei text-[10px] text-seal">
+                                WebRTC泄露
+                              </span>
+                            ) : hasProxy ? (
+                              <span className="border border-seal/45 px-1 font-hei text-[10px] text-seal">
+                                疑似代理
+                              </span>
+                            ) : hasMultiIp ? (
+                              <span className="border border-pine/50 px-1 font-hei text-[10px] text-pine">
+                                多IP轨迹
+                              </span>
+                            ) : null}
+                            <StatusTag status={l.status} />
+                          </div>
                         </div>
                         <p className="mt-1.5 line-clamp-2 font-kai text-small leading-[1.75] wrap-anywhere text-ink">
                           {l.body}
@@ -229,7 +302,7 @@ export default async function AdminPage({
                                 : "佚其所自"}
                             {repeatCount > 1 && (
                               <span className="ml-1.5 font-song text-seal">
-                                · 共{toCn(repeatCount)}通
+                                · 同客{toCn(repeatCount)}通
                               </span>
                             )}
                           </span>
@@ -274,71 +347,14 @@ export default async function AdminPage({
                 <StatusTag status={active.status} />
               </div>
 
-              {/* 来访来源追踪栏（仅管理员后台可见，便于追踪恶意投信） */}
-              <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 border border-rule/75 bg-paper-deep/35 px-3.5 py-2.5 font-mono text-[11.5px] text-ink-faint">
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className="font-song text-[11.5px] tracking-[0.12em] text-ink-faint/85"
-                    title="IP 地址"
-                  >
-                    来址
-                  </span>
-                  {active.ip ? (
-                    <span className="select-all font-medium text-ink">
-                      {active.ip}
-                    </span>
-                  ) : (
-                    <span className="font-kai text-ink-faint/75">旧笺未录</span>
-                  )}
-                </div>
-
-                {active.ipRegion && (
-                  <>
-                    <span aria-hidden="true" className="h-2.5 w-px bg-rule" />
-                    <span className="text-ink-soft" title="归属之地">
-                      {active.ipRegion}
-                    </span>
-                  </>
-                )}
-
-                {active.ipHash && (
-                  <>
-                    <span aria-hidden="true" className="h-2.5 w-px bg-rule" />
-                    <span
-                      className="text-[11px] opacity-80"
-                      title={`来址印记：${active.ipHash}`}
-                    >
-                      <span className="font-song">印记</span>{" "}
-                      {active.ipHash.slice(0, 10)}
-                    </span>
-                  </>
-                )}
-
-                {activeSourceKey && (
-                  <Link
-                    href={`/admin?tab=all&ip=${encodeURIComponent(activeSourceKey)}`}
-                    className={`ml-auto font-song text-[11.5px] tracking-[0.12em] underline underline-offset-4 transition-colors ${
-                      activeSourceCount > 1
-                        ? "font-medium text-seal hover:text-seal-deep"
-                        : "text-ink-faint hover:text-seal"
-                    }`}
-                  >
-                    {activeSourceCount > 1
-                      ? `同出一处 · 共${toCn(activeSourceCount)}通 →`
-                      : "溯此所自 →"}
-                  </Link>
-                )}
-
-                {active.userAgent && (
-                  <p
-                    className="w-full truncate border-t border-rule/50 pt-1.5 text-[10.5px] opacity-75"
-                    title={active.userAgent}
-                  >
-                    <span className="font-song">器识：</span>
-                    {active.userAgent}
-                  </p>
-                )}
-              </div>
+              {/* 来访来源追踪与取证卷宗（仅管理员后台可见） */}
+              {activeCluster && (
+                <AdminTracePanel
+                  key={active.id}
+                  letter={active}
+                  cluster={activeCluster}
+                />
+              )}
 
               {/* 来函正文：手写的问，用楷体 */}
               <div className="mt-6">

@@ -4,9 +4,11 @@ import * as remote from "./neon-store";
 import type {
   AdminQuestion,
   NewQuestion,
+  NewVisitorSighting,
   Question,
   QuestionStatus,
   Stats,
+  VisitorSighting,
 } from "@/lib/types";
 
 export const isRemote = () => Boolean(process.env.DATABASE_URL);
@@ -87,6 +89,16 @@ export function publishAnswer(id: string, answer: string): Promise<void> {
 
 export function getStats(): Promise<Stats> {
   return impl().getStats();
+}
+
+export function recordVisitorSighting(
+  input: NewVisitorSighting,
+): Promise<void> {
+  return impl().recordVisitorSighting(input);
+}
+
+export function listVisitorSightings(limit?: number): Promise<VisitorSighting[]> {
+  return impl().listVisitorSightings(limit);
 }
 
 export * from "@/lib/types";

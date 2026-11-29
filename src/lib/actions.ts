@@ -5,7 +5,13 @@ import { rejectMessage, sanitizeText, type RejectCode } from "@/lib/sanitize";
 import { checkRate, waitPhrase } from "@/lib/rate-limit";
 import { ensureVisitorHash } from "@/lib/visitor";
 import { clientMeta } from "@/lib/request";
-import { createQuestion, MAX_BODY, MAX_NICKNAME } from "@/lib/store";
+import { parseClientTelemetry } from "@/lib/tracking";
+import {
+  createQuestion,
+  MAX_BODY,
+  MAX_NICKNAME,
+  recordVisitorSighting,
+} from "@/lib/store";
 
 export type SubmitErrorCode =
   | "empty"
@@ -73,11 +79,11 @@ export async function submitQuestion(
     nickname = nick.value;
   }
 
-  // 3. 提取来访者 IP / 归属地 / UA 并执行限流（短窗 + 长窗 + 全站）
-  const { ip, ipHash, ipRegion, userAgent } = await clientMeta();
-  const verdict = await checkRate(`ip:${ipHash}`);
+  // 3. 提取来访者 IP / 归属地 / ASN / 时区 / Client Hints 与 UA 并执行限流
+  const meta = await clientMeta();
+  const verdict = await checkRate(`ip:${meta.ipHash}`);
   if (!verdict.allowed) {
-    console.warn("[submit:rate_limited]", verdict.rule?.key, verdict.hits, ip);
+    console.warn("[submit:rate_limited]", verdict.rule?.key, verdict.hits, meta.ip);
     return {
       status: "error",
       code: "rate_limited",
@@ -86,19 +92,31 @@ export async function submitQuestion(
     };
   }
 
-  // 4. 落库（参数化写入，不拼 SQL；IP 等来源信息仅后台可见）
-  // 认领凭据：一枚匿名 cookie，让投信人之后还能找到自己这封候复中的信
+  // 4. 解析前端静默采集的硬件/外设/字体/WebRTC/首跳载荷，并执行代理交叉检测
+  const telemetry = parseClientTelemetry(formData.get("_telemetry"), meta);
+
+  // 5. 落库（参数化写入，不拼 SQL；来源追踪与指纹信息仅后台可见）
+  // 认领凭据：一枚匿名 cookie，让投信人之后还能找到自己这封候复中的信，同时用于回访 IP 轨迹关联
   const visitorHash = await ensureVisitorHash();
 
   try {
     await createQuestion({
       body: body.value,
       nickname,
-      ip,
-      ipHash,
-      ipRegion,
-      userAgent,
+      ip: meta.ip,
+      ipHash: meta.ipHash,
+      ipRegion: meta.ipRegion,
+      ipAsn: meta.ipAsn,
+      ipTimezone: meta.ipTimezone,
+      userAgent: meta.userAgent,
       visitorHash,
+      clientId: telemetry.clientId,
+      deviceHash: telemetry.deviceHash,
+      deviceMeta: telemetry.deviceMeta,
+      webrtcIps: telemetry.webrtcIps,
+      firstReferrer: telemetry.firstReferrer,
+      landingPath: telemetry.landingPath,
+      proxySignals: telemetry.proxySignals,
     });
   } catch (error) {
     console.error("[submit:storage]", error);
@@ -108,6 +126,19 @@ export async function submitQuestion(
       message: "落笔未能入箱，请稍后再试。",
     };
   }
+
+  // 同步记录投信时的 IP 轨迹点（失败不阻断投信）
+  await recordVisitorSighting({
+    visitorHash,
+    clientId: telemetry.clientId,
+    ip: meta.ip,
+    ipHash: meta.ipHash,
+    ipRegion: meta.ipRegion,
+    ipAsn: meta.ipAsn,
+    ipTimezone: meta.ipTimezone,
+    userAgent: meta.userAgent,
+    source: "submit",
+  }).catch(() => undefined);
 
   revalidatePath("/admin");
   return { status: "ok", at: Date.now() };
