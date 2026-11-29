@@ -28,6 +28,14 @@ alter table questions add column if not exists visitor_hash text;
 create index if not exists questions_visitor_idx
   on questions (visitor_hash, created_at desc);
 
+-- 来源追踪列（仅后台收信人工作台可见，公开查询永不返回）
+alter table questions add column if not exists ip_address text;
+alter table questions add column if not exists ip_region text;
+alter table questions add column if not exists user_agent text;
+
+create index if not exists questions_ip_idx
+  on questions (ip_address, created_at desc);
+
 -- 旧的「按 ip_hash 统计」索引已无用：限流改由 rate_counters 承担
 drop index if exists questions_rate_idx;
 

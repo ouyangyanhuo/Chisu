@@ -54,18 +54,30 @@ function StatusTag({ status }: { status: QuestionStatus }) {
 export default async function AdminPage({
   searchParams,
 }: {
-  searchParams: Promise<{ id?: string; tab?: string }>;
+  searchParams: Promise<{ id?: string; tab?: string; ip?: string }>;
 }) {
   await requireAdmin();
 
-  const { id, tab } = await searchParams;
+  const { id, tab, ip: rawFilterIp } = await searchParams;
+  const filterIp = rawFilterIp?.trim() || "";
   const [allLetters, stats] = await Promise.all([listAll(), getStats()]);
 
+  // 统计同一来源（优先按明文 IP，老数据按 ipHash）在当前列表中的累计投信数，便于一眼识别恶意刷屏
+  const sourceCounts = new Map<string, number>();
+  for (const item of allLetters) {
+    const key = item.ip || item.ipHash;
+    if (key) sourceCounts.set(key, (sourceCounts.get(key) ?? 0) + 1);
+  }
+
   const currentTab = (tab || "all") as "all" | "pending" | "published" | "hidden";
-  const letters =
+  const tabLetters =
     currentTab === "all"
       ? allLetters
       : allLetters.filter((l) => l.status === currentTab);
+
+  const letters = filterIp
+    ? tabLetters.filter((l) => l.ip === filterIp || l.ipHash === filterIp)
+    : tabLetters;
 
   // 只在当前筛选里找：否则切到「已示」时，右栏还可能停着一封已经不在左栏的信
   const active =
@@ -73,6 +85,11 @@ export default async function AdminPage({
     letters.find((l) => l.status === "pending") ??
     letters[0] ??
     null;
+
+  const activeSourceKey = active ? active.ip || active.ipHash : null;
+  const activeSourceCount = activeSourceKey
+    ? (sourceCounts.get(activeSourceKey) ?? 0)
+    : 0;
 
   const counts: Record<Tab, number> = {
     all: allLetters.length,
@@ -151,6 +168,20 @@ export default async function AdminPage({
           </nav>
 
           <div className="max-h-[45dvh] overflow-y-auto lg:max-h-none lg:min-h-0 lg:flex-1 lg:overscroll-contain">
+            {filterIp && (
+              <div className="flex items-center justify-between gap-2 border-b border-seal/30 bg-seal/[0.06] px-4 py-2 font-mono text-[11px] text-seal">
+                <span className="truncate" title={filterIp}>
+                  同源筛选: {filterIp} ({letters.length})
+                </span>
+                <Link
+                  href={`/admin?tab=${currentTab}`}
+                  className="shrink-0 font-hei underline underline-offset-2 hover:text-seal-deep"
+                >
+                  清除 ×
+                </Link>
+              </div>
+            )}
+
             {letters.length === 0 ? (
               <p className="px-5 py-10 font-kai text-small text-ink-faint">
                 此类尚无来函。
@@ -159,11 +190,16 @@ export default async function AdminPage({
               <ul>
                 {letters.map((l) => {
                   const selected = active?.id === l.id;
+                  const srcKey = l.ip || l.ipHash;
+                  const repeatCount = srcKey ? (sourceCounts.get(srcKey) ?? 0) : 0;
+                  const href = filterIp
+                    ? `/admin?id=${l.id}&tab=${currentTab}&ip=${encodeURIComponent(filterIp)}`
+                    : `/admin?id=${l.id}&tab=${currentTab}`;
                   return (
                     <li key={l.id} className="border-b border-rule/60">
                       {/* 焦点环收进框内，免得被滚动容器裁掉 */}
                       <Link
-                        href={`/admin?id=${l.id}&tab=${currentTab}`}
+                        href={href}
                         aria-current={selected ? "true" : undefined}
                         className={`block border-l-[3px] px-4 py-3.5 transition-colors focus-visible:-outline-offset-2 ${
                           selected
@@ -180,11 +216,27 @@ export default async function AdminPage({
                         <p className="mt-1.5 line-clamp-2 font-kai text-small leading-[1.75] wrap-anywhere text-ink">
                           {l.body}
                         </p>
-                        {l.nickname && (
-                          <p className="mt-1 truncate text-right font-kai text-label text-ink-faint">
-                            —— {l.nickname}
-                          </p>
-                        )}
+                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-ink-faint">
+                          <span className="truncate font-mono opacity-80">
+                            {l.ip
+                              ? l.ipRegion
+                                ? `${l.ip} · ${l.ipRegion}`
+                                : l.ip
+                              : l.ipHash
+                                ? `#${l.ipHash.slice(0, 8)}`
+                                : "无来源记录"}
+                            {repeatCount > 1 && (
+                              <span className="ml-1.5 text-seal">
+                                ×{repeatCount}
+                              </span>
+                            )}
+                          </span>
+                          {l.nickname && (
+                            <span className="shrink-0 truncate font-kai">
+                              —— {l.nickname}
+                            </span>
+                          )}
+                        </div>
                       </Link>
                     </li>
                   );
@@ -218,6 +270,65 @@ export default async function AdminPage({
                   </span>
                 </div>
                 <StatusTag status={active.status} />
+              </div>
+
+              {/* 来访来源追踪栏（仅管理员后台可见，便于追踪恶意投信） */}
+              <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 border border-rule/75 bg-paper-deep/35 px-3.5 py-2.5 font-mono text-[11.5px] text-ink-faint">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-hei text-[11px] text-ink-faint/80">
+                    IP
+                  </span>
+                  {active.ip ? (
+                    <span className="select-all font-medium text-ink">
+                      {active.ip}
+                    </span>
+                  ) : (
+                    <span className="text-ink-faint/70">未记录（旧信）</span>
+                  )}
+                </div>
+
+                {active.ipRegion && (
+                  <>
+                    <span aria-hidden="true" className="h-2.5 w-px bg-rule" />
+                    <span className="text-ink-soft">{active.ipRegion}</span>
+                  </>
+                )}
+
+                {active.ipHash && (
+                  <>
+                    <span aria-hidden="true" className="h-2.5 w-px bg-rule" />
+                    <span
+                      className="text-[11px] opacity-80"
+                      title={`IP 指纹: ${active.ipHash}`}
+                    >
+                      指纹 {active.ipHash.slice(0, 10)}
+                    </span>
+                  </>
+                )}
+
+                {activeSourceKey && (
+                  <Link
+                    href={`/admin?tab=all&ip=${encodeURIComponent(activeSourceKey)}`}
+                    className={`ml-auto font-hei text-[11px] tracking-wider underline underline-offset-4 transition-colors ${
+                      activeSourceCount > 1
+                        ? "font-medium text-seal hover:text-seal-deep"
+                        : "text-ink-faint hover:text-seal"
+                    }`}
+                  >
+                    {activeSourceCount > 1
+                      ? `同源共 ${activeSourceCount} 通 →`
+                      : "按此源筛选"}
+                  </Link>
+                )}
+
+                {active.userAgent && (
+                  <p
+                    className="w-full truncate border-t border-rule/50 pt-1.5 text-[10.5px] opacity-75"
+                    title={active.userAgent}
+                  >
+                    UA: {active.userAgent}
+                  </p>
+                )}
               </div>
 
               {/* 来函正文：手写的问，用楷体 */}

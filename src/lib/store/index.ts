@@ -1,7 +1,13 @@
 import { cache } from "react";
 import * as local from "./local-store";
 import * as remote from "./neon-store";
-import type { NewQuestion, Question, QuestionStatus, Stats } from "@/lib/types";
+import type {
+  AdminQuestion,
+  NewQuestion,
+  Question,
+  QuestionStatus,
+  Stats,
+} from "@/lib/types";
 
 export const isRemote = () => Boolean(process.env.DATABASE_URL);
 
@@ -33,7 +39,7 @@ export const getQuestion = cache(
   (id: string): Promise<Question | null> => impl().getQuestion(id),
 );
 
-export function listAll(): Promise<Question[]> {
+export function listAll(): Promise<AdminQuestion[]> {
   return impl().listAll();
 }
 

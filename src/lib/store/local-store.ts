@@ -1,12 +1,21 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { NewQuestion, Question, QuestionStatus, Stats } from "@/lib/types";
+import type {
+  AdminQuestion,
+  NewQuestion,
+  Question,
+  QuestionStatus,
+  Stats,
+} from "@/lib/types";
 import type { RateCounterEntry, RateCounterReading } from "./neon-store";
 
 const FILE = path.join(process.cwd(), ".data", "db.json");
 
 interface StoredQuestion extends Question {
+  ip?: string | null;
   ipHash?: string | null;
+  ipRegion?: string | null;
+  userAgent?: string | null;
   visitorHash?: string | null;
 }
 
@@ -127,9 +136,9 @@ export async function getQuestion(id: string): Promise<Question | null> {
   return found ? strip(found) : null;
 }
 
-export async function listAll(): Promise<Question[]> {
+export async function listAll(): Promise<AdminQuestion[]> {
   const data = await read();
-  return data.questions.sort(byNewest).map(strip);
+  return data.questions.sort(byNewest).map(toAdmin);
 }
 
 /**
@@ -184,7 +193,10 @@ export async function createQuestion(input: NewQuestion): Promise<Question> {
       answer: null,
       answeredAt: null,
       createdAt: new Date().toISOString(),
+      ip: input.ip,
       ipHash: input.ipHash,
+      ipRegion: input.ipRegion,
+      userAgent: input.userAgent,
       visitorHash: input.visitorHash,
     };
     data.questions.unshift(row);
@@ -237,6 +249,16 @@ function strip(row: StoredQuestion): Question {
     answer: row.answer,
     answeredAt: row.answeredAt,
     createdAt: row.createdAt,
+  };
+}
+
+function toAdmin(row: StoredQuestion): AdminQuestion {
+  return {
+    ...strip(row),
+    ip: row.ip ?? null,
+    ipHash: row.ipHash ?? null,
+    ipRegion: row.ipRegion ?? null,
+    userAgent: row.userAgent ?? null,
   };
 }
 

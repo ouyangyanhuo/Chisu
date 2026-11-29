@@ -10,6 +10,14 @@ export interface Question {
   createdAt: string;
 }
 
+/** 后台专用完整信件记录：含来访 IP、归属地与 UA，仅在 requireAdmin() 后可见 */
+export interface AdminQuestion extends Question {
+  ip: string | null;
+  ipHash: string | null;
+  ipRegion: string | null;
+  userAgent: string | null;
+}
+
 export interface Stats {
   published: number;
   answered: number;
@@ -19,7 +27,12 @@ export interface Stats {
 export interface NewQuestion {
   body: string;
   nickname: string | null;
+  /** 原始来访 IP（仅后台追溯恶意投信使用，公开接口绝不下发） */
+  ip: string;
   ipHash: string;
+  /** Vercel 边缘注入的地理信息（国家 · 省区 · 城市），本地开发时为 null */
+  ipRegion: string | null;
+  userAgent: string | null;
   /** 访客标识的哈希，用于「只有投信人自己看得见未审的这封」 */
   visitorHash: string;
 }

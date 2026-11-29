@@ -1,6 +1,12 @@
 import { neon } from "@neondatabase/serverless";
 import { MAX_ANSWER } from "@/lib/types";
-import type { NewQuestion, Question, QuestionStatus, Stats } from "@/lib/types";
+import type {
+  AdminQuestion,
+  NewQuestion,
+  Question,
+  QuestionStatus,
+  Stats,
+} from "@/lib/types";
 
 type Row = {
   id: string;
@@ -10,6 +16,13 @@ type Row = {
   answer: string | null;
   answered_at: string | Date | null;
   created_at: string | Date;
+};
+
+type AdminRow = Row & {
+  ip_address?: string | null;
+  ip_hash?: string | null;
+  ip_region?: string | null;
+  user_agent?: string | null;
 };
 
 let cached: ReturnType<typeof neon> | null = null;
@@ -42,6 +55,16 @@ function map(row: Row): Question {
   };
 }
 
+function mapAdmin(row: AdminRow): AdminQuestion {
+  return {
+    ...map(row),
+    ip: row.ip_address ?? null,
+    ipHash: row.ip_hash ?? null,
+    ipRegion: row.ip_region ?? null,
+    userAgent: row.user_agent ?? null,
+  };
+}
+
 export async function listPublished(limit = 50): Promise<Question[]> {
   const rows = (await db()`
     select id, body, nickname, status, answer, answered_at, created_at
@@ -68,14 +91,36 @@ export async function getQuestion(id: string): Promise<Question | null> {
   return rows.length ? map(rows[0]) : null;
 }
 
-export async function listAll(): Promise<Question[]> {
-  const rows = (await db()`
-    select id, body, nickname, status, answer, answered_at, created_at
-    from questions
-    order by created_at desc
-    limit 200
-  `) as unknown as Row[];
-  return rows.map(map);
+export async function listAll(): Promise<AdminQuestion[]> {
+  try {
+    const rows = (await db()`
+      select
+        id, body, nickname, status, answer, answered_at, created_at,
+        ip_address, ip_hash, ip_region, user_agent
+      from questions
+      order by created_at desc
+      limit 200
+    `) as unknown as AdminRow[];
+    return rows.map(mapAdmin);
+  } catch (error) {
+    // 兼容尚未执行新列迁移的旧库，确保后台依旧可正常访问
+    const msg = String(error);
+    if (
+      !msg.includes("ip_address") &&
+      !msg.includes("ip_region") &&
+      !msg.includes("user_agent")
+    ) {
+      throw error;
+    }
+    console.warn("[store] IP tracking columns missing, fallback listAll");
+    const rows = (await db()`
+      select id, body, nickname, status, answer, answered_at, created_at, ip_hash
+      from questions
+      order by created_at desc
+      limit 200
+    `) as unknown as AdminRow[];
+    return rows.map(mapAdmin);
+  }
 }
 
 export interface RateCounterEntry {
@@ -181,23 +226,45 @@ export async function hitRateCounter(
 export async function createQuestion(input: NewQuestion): Promise<Question> {
   try {
     const rows = (await db()`
-      insert into questions (body, nickname, status, ip_hash, visitor_hash)
+      insert into questions (
+        body, nickname, status, ip_hash, visitor_hash,
+        ip_address, ip_region, user_agent
+      )
       values (
-        ${input.body}, ${input.nickname}, 'pending', ${input.ipHash}, ${input.visitorHash}
+        ${input.body}, ${input.nickname}, 'pending', ${input.ipHash}, ${input.visitorHash},
+        ${input.ip}, ${input.ipRegion}, ${input.userAgent}
       )
       returning id, body, nickname, status, answer, answered_at, created_at
     `) as unknown as Row[];
     return map(rows[0]);
   } catch (error) {
-    // 迁移没跑（缺 visitor_hash 列）时先保证信能存下，只是「我的去信」里看不到
-    if (!String(error).includes("visitor_hash")) throw error;
-    console.warn("[store] visitor_hash column missing, fallback insert");
-    const rows = (await db()`
-      insert into questions (body, nickname, status, ip_hash)
-      values (${input.body}, ${input.nickname}, 'pending', ${input.ipHash})
-      returning id, body, nickname, status, answer, answered_at, created_at
-    `) as unknown as Row[];
-    return map(rows[0]);
+    const msg = String(error);
+    const missingColumn =
+      msg.includes("ip_address") ||
+      msg.includes("ip_region") ||
+      msg.includes("user_agent") ||
+      msg.includes("visitor_hash");
+    if (!missingColumn) throw error;
+
+    console.warn("[store] optional columns missing, fallback insert:", msg);
+    try {
+      const rows = (await db()`
+        insert into questions (body, nickname, status, ip_hash, visitor_hash)
+        values (
+          ${input.body}, ${input.nickname}, 'pending', ${input.ipHash}, ${input.visitorHash}
+        )
+        returning id, body, nickname, status, answer, answered_at, created_at
+      `) as unknown as Row[];
+      return map(rows[0]);
+    } catch (innerError) {
+      if (!String(innerError).includes("visitor_hash")) throw innerError;
+      const rows = (await db()`
+        insert into questions (body, nickname, status, ip_hash)
+        values (${input.body}, ${input.nickname}, 'pending', ${input.ipHash})
+        returning id, body, nickname, status, answer, answered_at, created_at
+      `) as unknown as Row[];
+      return map(rows[0]);
+    }
   }
 }
 

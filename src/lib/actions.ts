@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { rejectMessage, sanitizeText, type RejectCode } from "@/lib/sanitize";
 import { checkRate, waitPhrase } from "@/lib/rate-limit";
 import { ensureVisitorHash } from "@/lib/visitor";
-import { clientIpHash } from "@/lib/request";
+import { clientMeta } from "@/lib/request";
 import { createQuestion, MAX_BODY, MAX_NICKNAME } from "@/lib/store";
 
 export type SubmitErrorCode =
@@ -73,11 +73,11 @@ export async function submitQuestion(
     nickname = nick.value;
   }
 
-  // 3. 限流：短窗 + 长窗 + 全站，任一超限即拒
-  const ipHash = await clientIpHash();
+  // 3. 提取来访者 IP / 归属地 / UA 并执行限流（短窗 + 长窗 + 全站）
+  const { ip, ipHash, ipRegion, userAgent } = await clientMeta();
   const verdict = await checkRate(`ip:${ipHash}`);
   if (!verdict.allowed) {
-    console.warn("[submit:rate_limited]", verdict.rule?.key, verdict.hits);
+    console.warn("[submit:rate_limited]", verdict.rule?.key, verdict.hits, ip);
     return {
       status: "error",
       code: "rate_limited",
@@ -86,12 +86,20 @@ export async function submitQuestion(
     };
   }
 
-  // 4. 落库（参数化写入，不拼 SQL）
+  // 4. 落库（参数化写入，不拼 SQL；IP 等来源信息仅后台可见）
   // 认领凭据：一枚匿名 cookie，让投信人之后还能找到自己这封候复中的信
   const visitorHash = await ensureVisitorHash();
 
   try {
-    await createQuestion({ body: body.value, nickname, ipHash, visitorHash });
+    await createQuestion({
+      body: body.value,
+      nickname,
+      ip,
+      ipHash,
+      ipRegion,
+      userAgent,
+      visitorHash,
+    });
   } catch (error) {
     console.error("[submit:storage]", error);
     return {
