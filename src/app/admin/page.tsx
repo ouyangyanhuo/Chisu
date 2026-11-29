@@ -350,7 +350,7 @@ export default async function AdminPage({
               {/* 来访来源追踪与取证卷宗（仅管理员后台可见） */}
               {activeCluster && (
                 <AdminTracePanel
-                  key={active.id}
+                  key={`trace-${active.id}`}
                   letter={active}
                   cluster={activeCluster}
                 />
@@ -369,7 +369,7 @@ export default async function AdminPage({
               <hr className="mt-8 border-rule" />
 
               <AdminReplyBox
-                key={active.id}
+                key={`reply-${active.id}`}
                 id={active.id}
                 defaultAnswer={active.answer ?? ""}
               />
