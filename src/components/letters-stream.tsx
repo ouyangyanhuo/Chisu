@@ -110,10 +110,10 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
   const panOverflowRef = useRef(0);
   const paperStartXRef = useRef(0);
   const stageWRef = useRef(0);
+  const runwayHeightRef = useRef<number | null>(null);
   const cardCentersRef = useRef<number[]>([]);
   const wasFullyOpenRef = useRef(false);
   const inViewRef = useRef(false);
-  const hasArrivedRef = useRef(false);
   const isOpenedRef = useRef(false);
   const activeIndexRef = useRef(0);
   const closingRef = useRef(false);
@@ -132,7 +132,17 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
       fetch("/api/mine", { cache: "no-store" })
         .then((res) => (res.ok ? res.json() : { pending: [] }))
         .then((data: { pending?: Question[] }) => {
-          if (alive) setMine(data.pending ?? []);
+          if (!alive) return;
+          const next = data.pending ?? [];
+          setMine((prev) => {
+            if (
+              prev.length === next.length &&
+              prev.every((item, idx) => item.id === next[idx]?.id)
+            ) {
+              return prev;
+            }
+            return next;
+          });
         })
         .catch(() => undefined);
     };
@@ -154,20 +164,10 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
       );
       mineIo.observe(runway);
 
-      // 首次滑到卷轴展台时，仅让物理卷轴轻柔落案（不晃动两侧按钮与文字）
+      // 仅记录卷轴是否在视口内以决定键盘翻页生效；初始卷轴已静置案头，不再重复落案闪隐
       viewIo = new IntersectionObserver(
         (entries) => {
-          const visible = entries.some((entry) => entry.isIntersecting);
-          inViewRef.current = visible;
-          if (visible && !hasArrivedRef.current) {
-            hasArrivedRef.current = true;
-            if (
-              !window.matchMedia("(prefers-reduced-motion: reduce)").matches &&
-              currentPxRef.current < 8
-            ) {
-              playPlaceDown(1);
-            }
-          }
+          inViewRef.current = entries.some((entry) => entry.isIntersecting);
         },
         { threshold: 0.2 },
       );
@@ -369,20 +369,27 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
   // 测量本卷横向总溢出宽度、视口宽与各信笺中心坐标（仅在挂载/缩放/换卷时读取一次，滚动期零回流）
   useEffect(() => {
     const measure = () => {
+      const runway = runwayRef.current;
       const assembly = assemblyRef.current;
       const sheet = sheetRef.current;
       const paper = paperRef.current;
       if (!assembly || !sheet || !paper || volumeLetters.length === 0) {
         panOverflowRef.current = 0;
         cardCentersRef.current = [];
-        setRunwayHeight(null);
+        if (runwayHeightRef.current !== null) {
+          runwayHeightRef.current = null;
+          setRunwayHeight(null);
+        }
         return;
       }
 
       const stageW = assembly.clientWidth || window.innerWidth;
+      const stageChanged = Math.abs(stageW - stageWRef.current) > 1;
       stageWRef.current = stageW;
       paperStartXRef.current = paper.offsetLeft;
-      wasFullyOpenRef.current = false;
+      if (stageChanged) {
+        wasFullyOpenRef.current = false;
+      }
 
       // 预缓存每封信在未平移画卷中的中心 X 坐标，滚动时用纯算术即可定位，彻底消除每帧 getBoundingClientRect 回流
       const centers: number[] = [];
@@ -396,7 +403,17 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
 
       const overflow = Math.max(0, sheet.scrollWidth - stageW);
       panOverflowRef.current = overflow;
-      setRunwayHeight(Math.round(window.innerHeight + UNROLL_PX + overflow));
+      const nextHeight = Math.round(window.innerHeight + UNROLL_PX + overflow);
+      if (
+        runwayHeightRef.current === null ||
+        Math.abs(nextHeight - runwayHeightRef.current) > 4
+      ) {
+        runwayHeightRef.current = nextHeight;
+        if (runway) {
+          runway.style.height = `${nextHeight}px`;
+        }
+        setRunwayHeight(nextHeight);
+      }
 
       if (!closingRef.current) {
         const reduceMotion = window.matchMedia(
@@ -408,6 +425,7 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
       }
     };
 
+    wasFullyOpenRef.current = false;
     measure();
     const ro = new ResizeObserver(measure);
     if (assemblyRef.current) ro.observe(assemblyRef.current);
@@ -607,7 +625,8 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
       if (!runway) return;
       const totalSpan = UNROLL_PX + panOverflowRef.current;
       const rect = runway.getBoundingClientRect();
-      const scrollable = Math.max(1, rect.height - window.innerHeight);
+      const scrollable = rect.height - window.innerHeight;
+      if (scrollable <= 1) return;
       const progress = clamp01(-rect.top / scrollable);
       targetPxRef.current = progress * totalSpan;
 
@@ -626,7 +645,7 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
     };
-  }, [volumeLetters.length, runwayHeight, safeVolume, renderScrollFrame]);
+  }, [volumeLetters.length, safeVolume, renderScrollFrame]);
 
   // 点击刻度尺或方向键时，平滑滚到对应信笺位置（若未展卷会自动顺势展开）
   const scrollToCard = useCallback((idx: number) => {
@@ -651,7 +670,8 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
     });
   }, []);
 
-  // 案头取笺精读：页内提起展开全篇并同步 URL（/q/[id] 或 /p/[id]），合上后画卷原位不动
+  // 案头取笺精读：页内提起展开全篇并同步同路由查询参数（/?letter=<id>），
+  // 保持 pathname 始终留在首页，不触发 Next.js 跨路由重载或画卷闪断重建
   const readingIndex = useMemo(
     () => (readingId ? filteredLetters.findIndex((l) => l.id === readingId) : -1),
     [filteredLetters, readingId],
@@ -659,18 +679,30 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
   const readingLetter =
     readingIndex >= 0 ? filteredLetters[readingIndex] : null;
 
-  const openLetterModal = useCallback((q: Question) => {
-    const path = q.status === "pending" ? `/p/${q.id}` : `/q/${q.id}`;
-    if (typeof document !== "undefined") {
-      // 先同步挂标记，保证 PaperScene 不会因 pushState 改动 pathname 而闪断重建
-      document.documentElement.setAttribute("data-letter-modal", "on");
+  const buildLetterUrl = (id: string | null) => {
+    const url = new URL(window.location.href);
+    if (id) {
+      url.searchParams.set("letter", id);
+    } else {
+      url.searchParams.delete("letter");
     }
+    return `${url.pathname}${url.search}${url.hash}`;
+  };
+
+  const openLetterModal = useCallback((q: Question) => {
     setReadingId(q.id);
     if (typeof window !== "undefined") {
+      const nextUrl = buildLetterUrl(q.id);
+      const nextState = {
+        ...(typeof window.history.state === "object" && window.history.state
+          ? window.history.state
+          : {}),
+        chisuLetterModal: q.id,
+      };
       if (window.history.state?.chisuLetterModal) {
-        window.history.replaceState({ chisuLetterModal: q.id }, "", path);
+        window.history.replaceState(nextState, "", nextUrl);
       } else {
-        window.history.pushState({ chisuLetterModal: q.id }, "", path);
+        window.history.pushState(nextState, "", nextUrl);
       }
     }
   }, []);
@@ -679,11 +711,16 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
     (nextIdx: number) => {
       const next = filteredLetters[nextIdx];
       if (!next) return;
-      const path =
-        next.status === "pending" ? `/p/${next.id}` : `/q/${next.id}`;
       setReadingId(next.id);
       if (typeof window !== "undefined") {
-        window.history.replaceState({ chisuLetterModal: next.id }, "", path);
+        const nextUrl = buildLetterUrl(next.id);
+        const nextState = {
+          ...(typeof window.history.state === "object" && window.history.state
+            ? window.history.state
+            : {}),
+          chisuLetterModal: next.id,
+        };
+        window.history.replaceState(nextState, "", nextUrl);
       }
     },
     [filteredLetters],
@@ -696,27 +733,36 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
     ) {
       window.history.back();
     } else {
-      document.documentElement.removeAttribute("data-letter-modal");
       setReadingId(null);
+      if (typeof window !== "undefined") {
+        const cleanUrl = buildLetterUrl(null);
+        const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+        if (cleanUrl !== currentUrl) {
+          window.history.replaceState(window.history.state, "", cleanUrl);
+        }
+      }
     }
   }, []);
 
   useEffect(() => {
+    // 若直接访问带 ?letter=<id> 的地址，挂载后自动展开对应信笺
+    const initialParam = new URLSearchParams(window.location.search).get(
+      "letter",
+    );
+    if (initialParam) {
+      setReadingId(initialParam);
+    }
+
     const onPopState = () => {
-      const modalId = window.history.state?.chisuLetterModal as
+      const paramId = new URLSearchParams(window.location.search).get("letter");
+      const stateId = window.history.state?.chisuLetterModal as
         | string
         | undefined;
-      if (!modalId) {
-        document.documentElement.removeAttribute("data-letter-modal");
-      } else {
-        document.documentElement.setAttribute("data-letter-modal", "on");
-      }
-      setReadingId(modalId ?? null);
+      setReadingId(paramId ?? stateId ?? null);
     };
     window.addEventListener("popstate", onPopState);
     return () => {
       window.removeEventListener("popstate", onPopState);
-      document.documentElement.removeAttribute("data-letter-modal");
     };
   }, []);
 
@@ -878,7 +924,7 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
       window.removeEventListener("pointerup", endDrag);
       window.removeEventListener("pointercancel", endDrag);
     };
-  }, [volumeLetters.length, safeVolume, runwayHeight]);
+  }, [volumeLetters.length, safeVolume]);
 
   const answeredCount = useMemo(
     () => initialLetters.filter((l) => Boolean(l.answer)).length,
@@ -1454,7 +1500,7 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
         )}
       </div>
 
-      {/* 案头取笺精读弹层（同步地址栏 /q/[id]） */}
+      {/* 案头取笺精读弹层（同路由同步 ?letter=<id>） */}
       <LetterReadModal
         question={readingLetter}
         number={

@@ -550,14 +550,9 @@ export function PaperScene() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const depthRef = useRef<HTMLDivElement | null>(null);
 
-  // 纸场 WebGL 只在首页跑：详情页、后台省下几百 KB 与每帧开销，但仍享有纯 CSS 的晴窗、竹影与远山；
-  // 首页通过「案头取笺」弹层同步地址栏为 /q/[id] 时以同步 DOM 属性保活，绝不闪断重建。
+  // 纸场 WebGL 只在首页跑：详情页、后台省下几百 KB 与每帧开销，但仍享有纯 CSS 的晴窗、竹影与远山。
   const pathname = usePathname();
-  const isHomeModal =
-    typeof document !== "undefined" &&
-    (document.documentElement.hasAttribute("data-letter-modal") ||
-      Boolean(window.history.state?.chisuLetterModal));
-  const enableScene = pathname === "/" || isHomeModal;
+  const enableScene = pathname === "/";
 
   // 全站轻量级微互动：远山滚动手卷视差 + 持烛/案头微光跟随指针
   useEffect(() => {
