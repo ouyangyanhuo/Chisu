@@ -170,14 +170,16 @@ export default async function AdminPage({
           <div className="max-h-[45dvh] overflow-y-auto lg:max-h-none lg:min-h-0 lg:flex-1 lg:overscroll-contain">
             {filterIp && (
               <div className="flex items-center justify-between gap-2 border-b border-seal/30 bg-seal/[0.06] px-4 py-2 font-mono text-[11px] text-seal">
-                <span className="truncate" title={filterIp}>
-                  同源筛选: {filterIp} ({letters.length})
+                <span className="truncate font-song" title={filterIp}>
+                  溯源所拣：
+                  <span className="font-mono">{filterIp}</span>
+                  （{toCn(letters.length)}通）
                 </span>
                 <Link
                   href={`/admin?tab=${currentTab}`}
-                  className="shrink-0 font-hei underline underline-offset-2 hover:text-seal-deep"
+                  className="shrink-0 font-song underline underline-offset-2 hover:text-seal-deep"
                 >
-                  清除 ×
+                  撤拣 ×
                 </Link>
               </div>
             )}
@@ -224,10 +226,10 @@ export default async function AdminPage({
                                 : l.ip
                               : l.ipHash
                                 ? `#${l.ipHash.slice(0, 8)}`
-                                : "无来源记录"}
+                                : "佚其所自"}
                             {repeatCount > 1 && (
-                              <span className="ml-1.5 text-seal">
-                                ×{repeatCount}
+                              <span className="ml-1.5 font-song text-seal">
+                                · 共{toCn(repeatCount)}通
                               </span>
                             )}
                           </span>
@@ -275,22 +277,27 @@ export default async function AdminPage({
               {/* 来访来源追踪栏（仅管理员后台可见，便于追踪恶意投信） */}
               <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1.5 border border-rule/75 bg-paper-deep/35 px-3.5 py-2.5 font-mono text-[11.5px] text-ink-faint">
                 <div className="flex items-center gap-1.5">
-                  <span className="font-hei text-[11px] text-ink-faint/80">
-                    IP
+                  <span
+                    className="font-song text-[11.5px] tracking-[0.12em] text-ink-faint/85"
+                    title="IP 地址"
+                  >
+                    来址
                   </span>
                   {active.ip ? (
                     <span className="select-all font-medium text-ink">
                       {active.ip}
                     </span>
                   ) : (
-                    <span className="text-ink-faint/70">未记录（旧信）</span>
+                    <span className="font-kai text-ink-faint/75">旧笺未录</span>
                   )}
                 </div>
 
                 {active.ipRegion && (
                   <>
                     <span aria-hidden="true" className="h-2.5 w-px bg-rule" />
-                    <span className="text-ink-soft">{active.ipRegion}</span>
+                    <span className="text-ink-soft" title="归属之地">
+                      {active.ipRegion}
+                    </span>
                   </>
                 )}
 
@@ -299,9 +306,10 @@ export default async function AdminPage({
                     <span aria-hidden="true" className="h-2.5 w-px bg-rule" />
                     <span
                       className="text-[11px] opacity-80"
-                      title={`IP 指纹: ${active.ipHash}`}
+                      title={`来址印记：${active.ipHash}`}
                     >
-                      指纹 {active.ipHash.slice(0, 10)}
+                      <span className="font-song">印记</span>{" "}
+                      {active.ipHash.slice(0, 10)}
                     </span>
                   </>
                 )}
@@ -309,15 +317,15 @@ export default async function AdminPage({
                 {activeSourceKey && (
                   <Link
                     href={`/admin?tab=all&ip=${encodeURIComponent(activeSourceKey)}`}
-                    className={`ml-auto font-hei text-[11px] tracking-wider underline underline-offset-4 transition-colors ${
+                    className={`ml-auto font-song text-[11.5px] tracking-[0.12em] underline underline-offset-4 transition-colors ${
                       activeSourceCount > 1
                         ? "font-medium text-seal hover:text-seal-deep"
                         : "text-ink-faint hover:text-seal"
                     }`}
                   >
                     {activeSourceCount > 1
-                      ? `同源共 ${activeSourceCount} 通 →`
-                      : "按此源筛选"}
+                      ? `同出一处 · 共${toCn(activeSourceCount)}通 →`
+                      : "溯此所自 →"}
                   </Link>
                 )}
 
@@ -326,7 +334,8 @@ export default async function AdminPage({
                     className="w-full truncate border-t border-rule/50 pt-1.5 text-[10.5px] opacity-75"
                     title={active.userAgent}
                   >
-                    UA: {active.userAgent}
+                    <span className="font-song">器识：</span>
+                    {active.userAgent}
                   </p>
                 )}
               </div>
