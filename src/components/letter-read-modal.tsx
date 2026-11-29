@@ -9,7 +9,7 @@ import {
   Sparkle,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { formatFullDate } from "@/lib/format";
 import type { Question } from "@/lib/types";
 import { Modal } from "./modal";
@@ -52,9 +52,15 @@ export function LetterReadModal({
   const [shareOpen, setShareOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [sparks, setSparks] = useState<Spark[]>([]);
+  // 只在弹层已开启后切换上下封时播放换笺动画，首次打开由 dialog 自身抽出动画承担，杜绝双重闪烁
+  const prevIdRef = useRef<string | null>(null);
+  const isSwapping = Boolean(
+    question && prevIdRef.current && prevIdRef.current !== question.id,
+  );
 
   useEffect(() => {
     setCopied(false);
+    prevIdRef.current = question?.id ?? null;
   }, [question?.id]);
 
   // 精读弹层打开时，左右方向键直接翻阅前后信笺
@@ -123,7 +129,7 @@ export function LetterReadModal({
         {question && stamp && (
           <article
             key={question.id}
-            className="letter-draw-swap sheet frame relative overflow-hidden px-6 py-7 md:px-12 md:py-11"
+            className={`${isSwapping ? "letter-draw-swap " : ""}sheet frame relative overflow-hidden px-6 py-7 md:px-12 md:py-11`}
           >
             {/* 八行笺内框装饰 */}
             <div

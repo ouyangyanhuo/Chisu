@@ -109,6 +109,9 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
 
   const panOverflowRef = useRef(0);
   const paperStartXRef = useRef(0);
+  const stageWRef = useRef(0);
+  const cardCentersRef = useRef<number[]>([]);
+  const wasFullyOpenRef = useRef(false);
   const inViewRef = useRef(false);
   const hasArrivedRef = useRef(false);
   const isOpenedRef = useRef(false);
@@ -265,7 +268,13 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
       const rightCord = rightCordRef.current;
       if (!assembly || !clip || !sheet) return;
 
-      const stageW = assembly.clientWidth || window.innerWidth;
+      // 高速通道：卷轴完全展平后的横移浏览阶段，每帧只做 1 次纯 GPU translate3d 写入，零多余样式重算
+      if (!lift && u >= 1 && wasFullyOpenRef.current) {
+        sheet.style.transform = `translate3d(${(-panX).toFixed(1)}px, 0, 0)`;
+        return;
+      }
+
+      const stageW = stageWRef.current || assembly.clientWidth || window.innerWidth;
       const centerX = stageW / 2;
       const halfClosed = CLOSED_COVER_W / 2;
       const paperStartX = paperStartXRef.current || 140;
@@ -351,11 +360,13 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
       if (closedNextRef.current) {
         closedNextRef.current.style.opacity = closedUiOpacity.toFixed(3);
       }
+
+      wasFullyOpenRef.current = !lift && u >= 1;
     },
     [],
   );
 
-  // 测量本卷横向总溢出宽度与左轴归位坐标
+  // 测量本卷横向总溢出宽度、视口宽与各信笺中心坐标（仅在挂载/缩放/换卷时读取一次，滚动期零回流）
   useEffect(() => {
     const measure = () => {
       const assembly = assemblyRef.current;
@@ -363,12 +374,27 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
       const paper = paperRef.current;
       if (!assembly || !sheet || !paper || volumeLetters.length === 0) {
         panOverflowRef.current = 0;
+        cardCentersRef.current = [];
         setRunwayHeight(null);
         return;
       }
 
+      const stageW = assembly.clientWidth || window.innerWidth;
+      stageWRef.current = stageW;
       paperStartXRef.current = paper.offsetLeft;
-      const overflow = Math.max(0, sheet.scrollWidth - assembly.clientWidth);
+      wasFullyOpenRef.current = false;
+
+      // 预缓存每封信在未平移画卷中的中心 X 坐标，滚动时用纯算术即可定位，彻底消除每帧 getBoundingClientRect 回流
+      const centers: number[] = [];
+      for (let i = 0; i < volumeLetters.length; i++) {
+        const card = cardRefs.current[i];
+        centers.push(
+          card ? paper.offsetLeft + card.offsetLeft + card.offsetWidth / 2 : 0,
+        );
+      }
+      cardCentersRef.current = centers;
+
+      const overflow = Math.max(0, sheet.scrollWidth - stageW);
       panOverflowRef.current = overflow;
       setRunwayHeight(Math.round(window.innerHeight + UNROLL_PX + overflow));
 
@@ -530,26 +556,31 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
         setIsOpened(nowOpened);
       }
 
-      // 仅在居中卡片下标真实变化时触发一次状态更新（滚动过程 0 无效重渲染）
-      const assembly = assemblyRef.current;
-      if (!assembly) return;
-      const vpRect = assembly.getBoundingClientRect();
-      const vpCenter = vpRect.left + vpRect.width / 2;
-      let bestIdx = 0;
-      let bestDist = Infinity;
-      for (let i = 0; i < volumeLetters.length; i++) {
-        const el = cardRefs.current[i];
-        if (!el) continue;
-        const rect = el.getBoundingClientRect();
-        const dist = Math.abs(rect.left + rect.width / 2 - vpCenter);
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestIdx = i;
+      // 纯算术求最居中信笺（0 次 DOM 布局读取，彻底消除滚动卡顿）
+      const centers = cardCentersRef.current;
+      if (centers.length > 0) {
+        const stageW = stageWRef.current || window.innerWidth;
+        const openT = smoothstep(0.2, 1.0, u);
+        const winLeft = lerp(
+          stageW / 2 - CLOSED_COVER_W / 2,
+          paperStartXRef.current || 140,
+          openT,
+        );
+        const sheetShiftX = winLeft - (paperStartXRef.current || 140) - panX;
+        const vpCenter = stageW / 2;
+        let bestIdx = 0;
+        let bestDist = Infinity;
+        for (let i = 0; i < centers.length; i++) {
+          const dist = Math.abs(centers[i] + sheetShiftX - vpCenter);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestIdx = i;
+          }
         }
-      }
-      if (bestIdx !== activeIndexRef.current) {
-        activeIndexRef.current = bestIdx;
-        setActiveIndex(bestIdx);
+        if (bestIdx !== activeIndexRef.current) {
+          activeIndexRef.current = bestIdx;
+          setActiveIndex(bestIdx);
+        }
       }
     };
 
@@ -559,13 +590,13 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
         return;
       }
       const diff = targetPxRef.current - currentPxRef.current;
-      if (Math.abs(diff) < 0.4) {
+      if (Math.abs(diff) < 0.5) {
         currentPxRef.current = targetPxRef.current;
         applyPx(currentPxRef.current);
         rafRef.current = 0;
         return;
       }
-      currentPxRef.current += diff * 0.14;
+      currentPxRef.current += diff * 0.24;
       applyPx(currentPxRef.current);
       rafRef.current = requestAnimationFrame(tick);
     };
@@ -630,6 +661,10 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
 
   const openLetterModal = useCallback((q: Question) => {
     const path = q.status === "pending" ? `/p/${q.id}` : `/q/${q.id}`;
+    if (typeof document !== "undefined") {
+      // 先同步挂标记，保证 PaperScene 不会因 pushState 改动 pathname 而闪断重建
+      document.documentElement.setAttribute("data-letter-modal", "on");
+    }
     setReadingId(q.id);
     if (typeof window !== "undefined") {
       if (window.history.state?.chisuLetterModal) {
@@ -661,6 +696,7 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
     ) {
       window.history.back();
     } else {
+      document.documentElement.removeAttribute("data-letter-modal");
       setReadingId(null);
     }
   }, []);
@@ -670,10 +706,18 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
       const modalId = window.history.state?.chisuLetterModal as
         | string
         | undefined;
+      if (!modalId) {
+        document.documentElement.removeAttribute("data-letter-modal");
+      } else {
+        document.documentElement.setAttribute("data-letter-modal", "on");
+      }
       setReadingId(modalId ?? null);
     };
     window.addEventListener("popstate", onPopState);
-    return () => window.removeEventListener("popstate", onPopState);
+    return () => {
+      window.removeEventListener("popstate", onPopState);
+      document.documentElement.removeAttribute("data-letter-modal");
+    };
   }, []);
 
   const handleResonate = useCallback((id: string) => {

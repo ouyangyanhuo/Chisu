@@ -146,7 +146,7 @@ export function Modal({
       style={width ? ({ "--modal-w": width } as React.CSSProperties) : undefined}
       {...({ closedby: "any" } as object)}
     >
-      {filled ? children : null}
+      {filled || open ? children : null}
     </dialog>
   );
 }

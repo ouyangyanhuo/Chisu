@@ -821,40 +821,47 @@ html[data-theme="night"] {
     }
   }
 
-  /* 取笺精读专用：自画卷抽出信笺（竖向拔出、展露底边、微倾扶正）与放回画卷 */
+  /* 取笺精读专用：纯 GPU 合成的抽出与放回（避免全屏 backdrop-filter 逐帧重绘闪烁） */
   dialog.modal.modal-draw {
-    transition-property:
-      opacity, translate, scale, rotate, clip-path, display, overlay;
-    transition-duration: 0.44s;
+    transition-property: opacity, translate, scale, rotate, display, overlay;
+    transition-duration: 0.36s;
     transition-timing-function: cubic-bezier(0.32, 0.04, 0.2, 1);
 
     @media (prefers-reduced-motion: no-preference) {
-      translate: 0 4.5rem;
-      scale: 0.93;
-      rotate: -1.4deg;
-      clip-path: inset(0 0 22% 0);
+      translate: 0 3.75rem;
+      scale: 0.95;
+      rotate: -1.1deg;
     }
 
     &::backdrop {
-      transition-duration: 0.42s;
+      backdrop-filter: none;
+      transition-property: background-color, display, overlay;
+      transition-duration: 0.36s;
     }
   }
 
   dialog.modal.modal-draw[open]:where(:not([data-closing])) {
-    transition-duration: 0.56s;
+    transition-duration: 0.48s;
     transition-timing-function: cubic-bezier(0.19, 1, 0.22, 1);
 
     @media (prefers-reduced-motion: no-preference) {
       translate: 0 0;
       scale: 1;
       rotate: 0deg;
-      clip-path: inset(0 0 0% 0);
 
       @starting-style {
-        translate: 0 4.5rem;
-        scale: 0.93;
-        rotate: -1.4deg;
-        clip-path: inset(0 0 22% 0);
+        translate: 0 3.75rem;
+        scale: 0.95;
+        rotate: -1.1deg;
+      }
+    }
+
+    &::backdrop {
+      background-color: var(--backdrop);
+      backdrop-filter: none;
+
+      @starting-style {
+        background-color: transparent;
       }
     }
   }
