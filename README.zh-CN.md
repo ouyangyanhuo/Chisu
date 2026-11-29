@@ -11,7 +11,7 @@
 </p>
 
 <p>
-  <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fouyangyanhuo%2FQ-Asys&env=DATABASE_URL,AUTH_SECRET,IP_SALT,AUTH_GITHUB_ID,AUTH_GITHUB_SECRET,ALLOWED_GITHUB_LOGIN&envDescription=Database%2C%20session%20signing%2C%20IP%20hashing%2C%20and%20GitHub%20OAuth%20settings&project-name=chisu-qa&repository-name=chisu-qa">
+  <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fouyangyanhuo%2FChisu&env=DATABASE_URL,AUTH_SECRET,IP_SALT,AUTH_GITHUB_ID,AUTH_GITHUB_SECRET,ALLOWED_GITHUB_LOGIN&envDescription=Database%2C%20session%20signing%2C%20IP%20hashing%2C%20and%20GitHub%20OAuth%20settings&project-name=chisu-qa&repository-name=chisu-qa">
     <img src="https://vercel.com/button" alt="Deploy with Vercel" />
   </a>
 </p>
@@ -87,13 +87,13 @@
 
 ### 方式一：一键部署到 Vercel
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fouyangyanhuo%2FQ-Asys&env=DATABASE_URL,AUTH_SECRET,IP_SALT,AUTH_GITHUB_ID,AUTH_GITHUB_SECRET,ALLOWED_GITHUB_LOGIN&envDescription=Database%2C%20session%20signing%2C%20IP%20hashing%2C%20and%20GitHub%20OAuth%20settings&project-name=chisu-qa&repository-name=chisu-qa)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fouyangyanhuo%2FChisu&env=DATABASE_URL,AUTH_SECRET,IP_SALT,AUTH_GITHUB_ID,AUTH_GITHUB_SECRET,ALLOWED_GITHUB_LOGIN&envDescription=Database%2C%20session%20signing%2C%20IP%20hashing%2C%20and%20GitHub%20OAuth%20settings&project-name=chisu-qa&repository-name=chisu-qa)
 
 ### 方式二：分步部署指南
 
 #### 1. Fork 并导入到 Vercel
 
-1. Fork [ouyangyanhuo/Q-Asys](https://github.com/ouyangyanhuo/Q-Asys) 到你的 GitHub 账号。
+1. Fork [ouyangyanhuo/Chisu](https://github.com/ouyangyanhuo/Chisu) 到你的 GitHub 账号。
 2. 登录 [Vercel 控制台](https://vercel.com/new)，点击 **Add New → Project**，导入刚刚 Fork 的仓库。
 3. 保持默认 **Next.js** 框架预设即可。（依赖安装阶段 `postinstall` 会自动执行 `scripts/fetch-fonts.mjs` 拉取运行时切字所需的源字体。）
 
@@ -137,8 +137,8 @@
 
 ```bash
 # 1. 克隆仓库
-git clone https://github.com/ouyangyanhuo/Q-Asys.git
-cd Q-Asys
+git clone https://github.com/ouyangyanhuo/Chisu.git
+cd Chisu
 
 # 2. 安装依赖（推荐 Bun，也兼容 npm / pnpm）
 bun install

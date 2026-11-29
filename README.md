@@ -11,7 +11,7 @@
 </p>
 
 <p>
-  <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fouyangyanhuo%2FQ-Asys&env=DATABASE_URL,AUTH_SECRET,IP_SALT,AUTH_GITHUB_ID,AUTH_GITHUB_SECRET,ALLOWED_GITHUB_LOGIN&envDescription=Database%2C%20session%20signing%2C%20IP%20hashing%2C%20and%20GitHub%20OAuth%20settings&project-name=chisu-qa&repository-name=chisu-qa">
+  <a href="https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fouyangyanhuo%2FChisu&env=DATABASE_URL,AUTH_SECRET,IP_SALT,AUTH_GITHUB_ID,AUTH_GITHUB_SECRET,ALLOWED_GITHUB_LOGIN&envDescription=Database%2C%20session%20signing%2C%20IP%20hashing%2C%20and%20GitHub%20OAuth%20settings&project-name=chisu-qa&repository-name=chisu-qa">
     <img src="https://vercel.com/button" alt="Deploy with Vercel" />
   </a>
 </p>
@@ -87,13 +87,13 @@ The fastest way to host your own anonymous letterbox is on **Vercel** with **Neo
 
 ### Option A: One-Click Deploy
 
-[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fouyangyanhuo%2FQ-Asys&env=DATABASE_URL,AUTH_SECRET,IP_SALT,AUTH_GITHUB_ID,AUTH_GITHUB_SECRET,ALLOWED_GITHUB_LOGIN&envDescription=Database%2C%20session%20signing%2C%20IP%20hashing%2C%20and%20GitHub%20OAuth%20settings&project-name=chisu-qa&repository-name=chisu-qa)
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fouyangyanhuo%2FChisu&env=DATABASE_URL,AUTH_SECRET,IP_SALT,AUTH_GITHUB_ID,AUTH_GITHUB_SECRET,ALLOWED_GITHUB_LOGIN&envDescription=Database%2C%20session%20signing%2C%20IP%20hashing%2C%20and%20GitHub%20OAuth%20settings&project-name=chisu-qa&repository-name=chisu-qa)
 
 ### Option B: Step-by-Step Deployment
 
 #### 1. Fork & Import into Vercel
 
-1. Fork or clone [ouyangyanhuo/Q-Asys](https://github.com/ouyangyanhuo/Q-Asys) to your GitHub account.
+1. Fork or clone [ouyangyanhuo/Chisu](https://github.com/ouyangyanhuo/Chisu) to your GitHub account.
 2. Open the [Vercel Dashboard](https://vercel.com/new), click **Add New → Project**, and import your repository.
 3. Keep the default **Next.js** framework preset. *(During `install`, `postinstall` automatically runs `scripts/fetch-fonts.mjs` to prepare the source fonts for runtime subsetting.)*
 
@@ -137,8 +137,8 @@ In **Vercel Project → Settings → Environment Variables**, add the following 
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/ouyangyanhuo/Q-Asys.git
-cd Q-Asys
+git clone https://github.com/ouyangyanhuo/Chisu.git
+cd Chisu
 
 # 2. Install dependencies (uses Bun; npm / pnpm also work)
 bun install

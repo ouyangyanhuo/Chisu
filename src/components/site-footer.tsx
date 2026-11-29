@@ -48,7 +48,7 @@ export function SiteFooter({
               </span>
             </Link>
             <a
-              href="https://github.com/ouyangyanhuo/Q-Asys"
+              href="https://github.com/ouyangyanhuo/Chisu"
               target="_blank"
               rel="noopener noreferrer"
               aria-label="在 GitHub 观其源"
