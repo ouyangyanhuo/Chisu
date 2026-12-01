@@ -19,8 +19,10 @@ const MIN_SHOW_MS = 1000;
 const MAX_WAIT_MS = 2500;
 /** 印章盖下后在纸上静置留白的时间：盖上去以后等一小段时间再开屏 */
 const STAMP_HOLD_MS = 1000;
-/** 一扇扇错峰折屏（1000ms）与两侧滑出淡出（880ms + 620ms = 1500ms）彻底走完后再摘节点 */
+/** 桌面八扇次第折屏与两侧滑出（880ms + 680ms = 1560ms）彻底走完后再摘节点 */
 const OPEN_MS = 1650;
+/** 窄屏六扇次第折屏与两侧滑出（540ms + 680ms = 1220ms）彻底走完后再摘节点 */
+const OPEN_MS_MOBILE = 1320;
 /** 减弱动态时只留一次淡出 */
 const STILL_MS = 420;
 
@@ -28,8 +30,8 @@ const STILL_MS = 420;
 const PER_WING = 4;
 /** 立着时的折角，相对上一扇；一正一反才是屏风 */
 const TILT = [0, 1.8, -3.6, 3.6];
-/** 收拢时的风琴折角，一正一反依次咬合折叠 */
-const FOLD = [0, 80, -160, 160];
+/** 收拢时的风琴折角，一正一反咬合折叠（留 2° 夹角余量避免相邻扇尖 Z-fighting 互穿） */
+const FOLD = [0, 78, -156, 156];
 
 /** 一次整页加载只开一回；客户端转场回到首页不再拦人 */
 let played = false;
@@ -101,11 +103,17 @@ export function ScreenOpening() {
       doc.setAttribute("data-screen", "opening");
       window.dispatchEvent(new CustomEvent("qasys-screen-opening"));
       setPhase("opening");
+      const isNarrow = window.matchMedia("(max-width: 640px)").matches;
+      const openDuration = still
+        ? STILL_MS
+        : isNarrow
+          ? OPEN_MS_MOBILE
+          : OPEN_MS;
       endTimer = window.setTimeout(() => {
         unlock();
         window.dispatchEvent(new CustomEvent("qasys-screen-done"));
         setPhase("gone");
-      }, still ? STILL_MS : OPEN_MS);
+      }, openDuration);
     };
 
     const doStamp = () => {

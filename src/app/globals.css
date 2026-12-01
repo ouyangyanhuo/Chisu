@@ -153,13 +153,13 @@ html[data-theme="night"] {
     }
   }
 
-  /* 开屏期间彻底锁定页面滚动（html 与 body 同锁，配合 scrollbar-gutter 防止横移） */
+  /* 开屏期间靠事件拦截与 overscroll/touch-action 锁滚，不在 html/body 上切 overflow: hidden，
+     避免移动端解除锁滚瞬间触发地址栏/dvh 重算导致整页闪跳 */
   html[data-screen] {
-    overflow: hidden;
     overscroll-behavior: none;
+    touch-action: none;
   }
   html[data-screen] body {
-    overflow: hidden;
     touch-action: none;
   }
 
@@ -869,6 +869,7 @@ html[data-theme="night"] {
 .develop {
   animation: develop 0.9s var(--ease-paper) backwards;
   animation-delay: var(--d, 0ms);
+  transform: translateZ(0);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1066,7 +1067,7 @@ html[data-theme="night"] {
       .scene-bamboo-b,
       .sway
     ),
-  html[data-screen="on"]
+  html[data-screen]
     :is(
       .scene-wash,
       .scene-bloom,
@@ -1113,21 +1114,24 @@ html[data-theme="night"] {
   --so-art-blend: multiply;
   --so-art-opacity: 1;
   --so-max-i: 3;
+  --so-wing-delay: 880ms;
+  --so-perspective: 2600px;
 
   position: fixed;
   inset: 0;
   z-index: 50;
   overflow: hidden;
-  perspective: 2600px;
-  perspective-origin: 50% 44%;
+  touch-action: none;
   cursor: pointer;
 
-  /* 脚本若没跑起来，六秒后自己退场，别把人关在门外 */
-  animation: so-failsafe 1ms linear 6s forwards;
+  /* 脚本若没跑起来，八秒后自己退场，别把人关在门外 */
+  animation: so-failsafe 1ms linear 8s forwards;
 }
 
 .screen-open[data-phase="opening"] {
   pointer-events: none;
+  /* 已经进入开屏阶段就撤销兜底快隐，避免慢网下折屏中途被瞬间切掉 */
+  animation: none;
 }
 
 /* 夜里这架屏是被灯照着的：墨色靠 soft-light 浮在暖绢上 */
@@ -1159,10 +1163,13 @@ html[data-theme="night"] .screen-open {
   }
 }
 
+/* 3D 透视收敛在独立舞台层内，避免折出的扇面穿插中缝题签 */
 .screen-open__stage {
   position: absolute;
   inset: 0;
-  transform-style: preserve-3d;
+  isolation: isolate;
+  perspective: var(--so-perspective);
+  perspective-origin: 50% 44%;
 }
 
 /* 中缝透出来的暖光：只在两翼分开的刹那看得见 */
@@ -1199,6 +1206,7 @@ html[data-theme="night"] .screen-open {
   width: 100%;
   transform-origin: left center;
   transform-style: preserve-3d;
+  will-change: transform;
   /* 一正一反的折角，加上一点厚度，叠起来才不打架 */
   transform: translateZ(calc(var(--i) * 1.2px))
     rotateY(calc(var(--rel) * var(--so-dir, 1)));
@@ -1229,13 +1237,17 @@ html[data-theme="night"] .screen-open {
 }
 
 /* 画心：八扇各裁整幅的一竖条，同一张图、同一位移，拼起来严丝合缝。
-   底图：土佐光信《四季竹图屏风》，The Met 公有领域（CC0）；
-   只用滤镜与混合取它的墨色，不搬它的金地。 */
+   isolation + contain: paint 将滤镜与正片叠底严格锁在单扇 2D 纹理内，
+   配合微距 Z 轴分离杜绝移动端 3D 折叠时的背面穿透与 Z-fighting 闪烁。 */
 .so-face {
   position: absolute;
   inset: 0;
   overflow: hidden;
+  isolation: isolate;
+  contain: layout style paint;
   background-color: var(--so-face);
+  transform: translateZ(0.6px);
+  -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
 }
 .so-art {
@@ -1271,6 +1283,8 @@ html[data-theme="night"] .screen-open {
   border-block-width: var(--so-rail-t) var(--so-rail-b);
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
   pointer-events: none;
+  transform: translateZ(1.2px);
+  -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
 }
 .so-frame::after {
@@ -1284,7 +1298,8 @@ html[data-theme="night"] .screen-open {
 .so-verso {
   position: absolute;
   inset: 0;
-  transform: rotateY(180deg);
+  transform: rotateY(180deg) translateZ(0.6px);
+  -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
   background-color: var(--so-verso);
   background-image: linear-gradient(
@@ -1304,8 +1319,9 @@ html[data-theme="night"] .screen-open {
     --so-rail-t: 0.3rem;
     --so-rail-b: 0.4rem;
     --so-max-i: 2;
+    --so-wing-delay: 540ms;
     /* 屏窄，透视离得近一点，折起来才有立体感 */
-    perspective: 1400px;
+    --so-perspective: 1400px;
   }
   /* 窄屏六扇：每翼藏掉最里面一扇，画心按六扇重新裁 */
   .so-leaf[data-root] {
@@ -1326,12 +1342,6 @@ html[data-theme="night"] .screen-open {
       inset 0 0 0 2px var(--so-lacquer),
       inset 0 0 0 3px var(--so-gilt);
   }
-  .screen-open[data-phase="opening"] .so-wing--l {
-    animation-delay: 540ms;
-  }
-  .screen-open[data-phase="opening"] .so-wing--r {
-    animation-delay: 540ms;
-  }
 }
 
 /* 中缝的题签：一张淡笺，细墨线双栏，竖着写书名 */
@@ -1340,9 +1350,8 @@ html[data-theme="night"] .screen-open {
   top: 50%;
   left: 50%;
   z-index: 5;
-  /* 父级的 perspective 会把这一段也拉进 3D 场景，单靠 z-index 压不住扇面，
-     所以抬到 z=2px；居中与抬升写在一个 transform 里，免得被压缩器拆散 */
-  transform: translate(-50%, -50%) translateZ(2px);
+  transform: translate3d(-50%, -50%, 0);
+  will-change: transform, opacity;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1534,12 +1543,15 @@ html[data-theme="night"] .screen-open {
   animation-delay: calc(80ms + (var(--so-max-i, 3) - var(--i)) * 220ms);
 }
 
-/* 全扇次第折叠咬合完毕后（Leaf 1 约 1000ms 收拢），整架屏风叠合为屏柱平滑滑向两侧淡出（880ms + 620ms = 1500ms） */
+/* 全扇次第折叠咬合完毕后，整架屏风叠合为屏柱纯 GPU 平移滑出视口两侧；
+   不在 preserve-3d 容器上改 opacity，杜绝 3D 强制拍平引发的正反面闪跳 */
 .screen-open[data-phase="opening"] .so-wing--l {
-  animation: so-wing-l 0.62s cubic-bezier(0.32, 0.04, 0.16, 1) 880ms both;
+  animation: so-wing-l 0.68s cubic-bezier(0.32, 0.04, 0.16, 1)
+    var(--so-wing-delay) both;
 }
 .screen-open[data-phase="opening"] .so-wing--r {
-  animation: so-wing-r 0.62s cubic-bezier(0.32, 0.04, 0.16, 1) 880ms both;
+  animation: so-wing-r 0.68s cubic-bezier(0.32, 0.04, 0.16, 1)
+    var(--so-wing-delay) both;
 }
 
 @keyframes so-fold {
@@ -1554,42 +1566,30 @@ html[data-theme="night"] .screen-open {
 }
 
 @keyframes so-wing-l {
-  0% {
+  from {
     transform: translate3d(0, 0, 0);
-    opacity: 1;
   }
-  70% {
-    opacity: 1;
-  }
-  100% {
-    transform: translate3d(-62%, 0, 0);
-    opacity: 0;
+  to {
+    transform: translate3d(-115%, 0, 0);
   }
 }
 @keyframes so-wing-r {
-  0% {
+  from {
     transform: translate3d(0, 0, 0);
-    opacity: 1;
   }
-  70% {
-    opacity: 1;
-  }
-  100% {
-    transform: translate3d(62%, 0, 0);
-    opacity: 0;
+  to {
+    transform: translate3d(115%, 0, 0);
   }
 }
 
 @keyframes so-label-out {
   0% {
     opacity: 1;
-    transform: translate(-50%, -50%) translateZ(2px) scale(1);
-    filter: blur(0);
+    transform: translate3d(-50%, -50%, 0) scale(1);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -54%) translateZ(2px) scale(0.95);
-    filter: blur(4px);
+    transform: translate3d(-50%, -54%, 0) scale(0.95);
   }
 }
 

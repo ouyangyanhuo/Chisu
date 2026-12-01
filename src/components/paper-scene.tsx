@@ -624,6 +624,23 @@ export function PaperScene() {
 
     let disposed = false;
     let cleanup: (() => void) | undefined;
+    let settleTimer = 0;
+    let idleHandle = 0;
+    let idleIsRic = false;
+    let readyRaf = 0;
+
+    const cancelScheduled = () => {
+      window.clearTimeout(settleTimer);
+      if (idleHandle) {
+        if (idleIsRic && window.cancelIdleCallback) {
+          window.cancelIdleCallback(idleHandle);
+        } else {
+          window.clearTimeout(idleHandle);
+        }
+        idleHandle = 0;
+      }
+      cancelAnimationFrame(readyRaf);
+    };
 
     // three 体积不小，且建场景是一次 200ms 级的长任务。
     // 避开开屏 3D 折叠动画与首屏水墨显影的高帧率关键期，等开屏完成并在浏览器空闲时再装配。
@@ -633,19 +650,27 @@ export function PaperScene() {
         .then((THREE) => {
           if (disposed) return;
           cleanup = buildScene(THREE, canvas);
-          // 场景就绪后标记 data-ready，平滑淡入纸笺微粒，如晨雾初凝
-          canvas.setAttribute("data-ready", "true");
+          // 等首帧 WebGL 缓冲区刷入合成器后再淡入，避免移动端建场瞬间闪白/闪黑
+          readyRaf = requestAnimationFrame(() => {
+            if (!disposed) canvas.setAttribute("data-ready", "true");
+          });
         })
         .catch(() => undefined);
     };
 
     const scheduleStart = () => {
       if (disposed) return;
-      if (window.requestIdleCallback) {
-        window.requestIdleCallback(start, { timeout: 3000 });
-      } else {
-        window.setTimeout(start, 500);
-      }
+      // 留出短暂停顿让开屏结束与背景动效平稳衔接，再在空闲帧创建 WebGL 上下文
+      settleTimer = window.setTimeout(() => {
+        if (disposed) return;
+        if (window.requestIdleCallback) {
+          idleIsRic = true;
+          idleHandle = window.requestIdleCallback(start, { timeout: 3000 });
+        } else {
+          idleIsRic = false;
+          idleHandle = window.setTimeout(start, 350);
+        }
+      }, 260);
     };
 
     const doc = document.documentElement;
@@ -667,6 +692,7 @@ export function PaperScene() {
         disposed = true;
         window.removeEventListener("qasys-screen-done", onDone);
         window.clearTimeout(fallback);
+        cancelScheduled();
         cleanup?.();
       };
     }
@@ -675,6 +701,7 @@ export function PaperScene() {
 
     return () => {
       disposed = true;
+      cancelScheduled();
       cleanup?.();
     };
   }, [enableScene]);
