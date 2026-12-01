@@ -1,7 +1,14 @@
 "use client";
 
-import { RefreshCw, Search } from "lucide-react";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, RefreshCw, Search } from "lucide-react";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { Question } from "@/lib/types";
 import { Letter } from "./letter";
 import { RandomLetterModal } from "./random-letter-modal";
@@ -11,15 +18,37 @@ interface LettersStreamProps {
   total: number;
 }
 
-const INITIAL_COUNT = 12;
-const PAGE_STEP = 10;
+const PAGE_SIZE = 10;
+
+type PageItem = number | "ellipsis-left" | "ellipsis-right";
+
+function buildPageItems(current: number, totalPages: number): PageItem[] {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const items: PageItem[] = [1];
+  const start = Math.max(2, current - 1);
+  const end = Math.min(totalPages - 1, current + 1);
+
+  if (start > 2) {
+    items.push(start === 3 ? 2 : "ellipsis-left");
+  }
+  for (let p = start; p <= end; p++) {
+    items.push(p);
+  }
+  if (end < totalPages - 1) {
+    items.push(end === totalPages - 2 ? totalPages - 1 : "ellipsis-right");
+  }
+  items.push(totalPages);
+  return items;
+}
 
 export function LettersStream({ initialLetters, total }: LettersStreamProps) {
   const [filter, setFilter] = useState<"all" | "answered" | "waiting">("all");
   const [keyword, setKeyword] = useState("");
   const deferredKeyword = useDeferredValue(keyword);
   const [randomModalOpen, setRandomModalOpen] = useState(false);
-  const [displayCount, setDisplayCount] = useState(INITIAL_COUNT);
+  const [page, setPage] = useState(1);
 
   // 自己投出、尚未过审的那几封。服务端读 cookie 会把整页变成动态渲染，
   // 所以改为挂载后单独取一次，只为本人把这几封钉在最上方。
@@ -112,16 +141,40 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
     return result;
   }, [initialLetters, mine, filter, deferredKeyword]);
 
-  // 换一栏或更改检索词时回到一屏的量，免得上一栏点开的「展读旧笺」带到下一栏
+  // 换一栏或更改检索词时回到首页，免得停留在空页码
   useEffect(() => {
-    setDisplayCount(INITIAL_COUNT);
+    setPage(1);
   }, [filter, deferredKeyword]);
 
-  const visibleLetters = useMemo(
-    () => filteredLetters.slice(0, displayCount),
-    [filteredLetters, displayCount],
+  const totalPages = Math.max(1, Math.ceil(filteredLetters.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+
+  const visibleLetters = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredLetters.slice(start, start + PAGE_SIZE);
+  }, [filteredLetters, safePage]);
+
+  const pageItems = useMemo(
+    () => buildPageItems(safePage, totalPages),
+    [safePage, totalPages],
   );
-  const hasMore = displayCount < filteredLetters.length;
+
+  const goToPage = useCallback(
+    (next: number) => {
+      const target = Math.min(totalPages, Math.max(1, next));
+      if (target === safePage) return;
+      setPage(target);
+      const reduceMotion = window.matchMedia(
+        "(prefers-reduced-motion: reduce)",
+      ).matches;
+      const section = document.getElementById("letters") ?? anchorRef.current;
+      section?.scrollIntoView({
+        behavior: reduceMotion ? "auto" : "smooth",
+        block: "start",
+      });
+    },
+    [safePage, totalPages],
+  );
 
   const answeredCount = useMemo(
     () => initialLetters.filter((l) => Boolean(l.answer)).length,
@@ -233,24 +286,77 @@ export function LettersStream({ initialLetters, total }: LettersStreamProps) {
               key={q.id}
               q={q}
               number={letterNumberMap.get(q.id) ?? 0}
-              index={i < INITIAL_COUNT ? i : (i - INITIAL_COUNT) % PAGE_STEP}
+              index={i}
             />
           ))}
 
-          {/* 加载更多按钮 */}
-          {hasMore && (
-            <div className="pt-6 text-center">
-              <button
-                type="button"
-                onClick={() => setDisplayCount((prev) => prev + PAGE_STEP)}
-                className="group relative inline-flex items-center gap-2 border border-rule bg-paper-soft px-8 py-3 font-hei text-[12px] tracking-[0.25em] text-ink-soft shadow-xs transition-colors duration-200 hover:border-seal/50 hover:text-seal active:scale-98"
-              >
-                <span>展读旧笺</span>
-                <span className="font-mono text-[11px] text-ink-faint">
-                  ({visibleLetters.length}/{filteredLetters.length})
+          {/* 典雅分页栏 */}
+          {totalPages > 1 && (
+            <nav
+              aria-label="信笺翻页"
+              className="flex flex-col items-center gap-4 border-t border-rule/70 pt-8"
+            >
+              <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-center sm:gap-3">
+                <button
+                  type="button"
+                  onClick={() => goToPage(safePage - 1)}
+                  disabled={safePage <= 1}
+                  className="inline-flex items-center gap-1 border border-rule bg-paper-soft px-3.5 py-2 font-hei text-[11.5px] tracking-[0.18em] text-ink-soft transition-colors duration-200 hover:border-seal/50 hover:text-seal disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-rule disabled:hover:text-ink-soft"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" strokeWidth={1.8} />
+                  <span>上一页</span>
+                </button>
+
+                {/* 桌面端页码按钮 */}
+                <div className="hidden items-center gap-1.5 sm:flex">
+                  {pageItems.map((item) =>
+                    typeof item === "number" ? (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => goToPage(item)}
+                        aria-current={item === safePage ? "page" : undefined}
+                        className={`min-w-9 border px-2.5 py-2 font-mono text-[12px] transition-colors duration-200 ${
+                          item === safePage
+                            ? "border-seal/55 bg-seal/10 font-medium text-seal shadow-2xs"
+                            : "border-transparent text-ink-faint hover:border-rule hover:bg-paper-soft hover:text-ink"
+                        }`}
+                      >
+                        {item}
+                      </button>
+                    ) : (
+                      <span
+                        key={item}
+                        aria-hidden="true"
+                        className="px-1.5 font-mono text-[12px] text-ink-faint/60 select-none"
+                      >
+                        …
+                      </span>
+                    ),
+                  )}
+                </div>
+
+                {/* 移动端页码简示 */}
+                <span className="font-mono text-[12px] tracking-[0.12em] text-ink-faint sm:hidden">
+                  <strong className="font-medium text-seal">{safePage}</strong> /{" "}
+                  {totalPages}
                 </span>
-              </button>
-            </div>
+
+                <button
+                  type="button"
+                  onClick={() => goToPage(safePage + 1)}
+                  disabled={safePage >= totalPages}
+                  className="inline-flex items-center gap-1 border border-rule bg-paper-soft px-3.5 py-2 font-hei text-[11.5px] tracking-[0.18em] text-ink-soft transition-colors duration-200 hover:border-seal/50 hover:text-seal disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-rule disabled:hover:text-ink-soft"
+                >
+                  <span>下一页</span>
+                  <ChevronRight className="h-3.5 w-3.5" strokeWidth={1.8} />
+                </button>
+              </div>
+
+              <p className="font-kai text-[12px] tracking-[0.16em] text-ink-faint">
+                第 {safePage} 页 · 共 {totalPages} 页 · 凡 {filteredLetters.length} 函
+              </p>
+            </nav>
           )}
         </div>
       )}
