@@ -82,12 +82,6 @@
   --scene-mountain-mid: rgba(84, 88, 78, 0.145);
   --scene-mountain-near: rgba(68, 62, 52, 0.095);
   --scene-cursor: rgba(255, 246, 218, 0.48);
-  /* 丝绦与玉珠配色：古茶金素丝 + 青白玉珠（不抢朱印，与紫檀宣纸浑然一体） */
-  --silk-main: #8a724e;
-  --silk-light: #d2be96;
-  --silk-tassel: #7a6242;
-  --silk-bead: #6e8175;
-  --silk-shadow: rgba(58, 44, 26, 0.24);
 
   --shadow-sheet:
     inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 1px 2px rgba(28, 25, 23, 0.04),
@@ -135,12 +129,6 @@ html[data-theme="night"] {
   --scene-mountain-mid: rgba(50, 64, 78, 0.25);
   --scene-mountain-near: rgba(24, 30, 38, 0.36);
   --scene-cursor: rgba(248, 188, 104, 0.11);
-  /* 夜间丝绦：暗金素丝 + 月白青玉珠 */
-  --silk-main: #b49a6c;
-  --silk-light: #e5d2ab;
-  --silk-tassel: #9c8256;
-  --silk-bead: #8da598;
-  --silk-shadow: rgba(0, 0, 0, 0.45);
 
   --shadow-sheet:
     inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 1px 3px rgba(0, 0, 0, 0.3),
@@ -175,10 +163,10 @@ html[data-theme="night"] {
     touch-action: none;
   }
 
-  /* 当开屏屏风合着时，正文入场动画（develop、rise、sway）先保持静止；
+  /* 当开屏屏风合着时，正文入场动画先保持静止；
      等屏风一扇一扇折起（data-screen="opening"）或屏风退场后，
      才从纸雾中诗意展开，避免在屏风背后空转与性能损耗 */
-  html[data-screen="on"] :is(.develop, .rise, .sway) {
+  html[data-screen="on"] :is(.develop, .rise, .sway, .letter-enter) {
     animation-play-state: paused;
   }
 
@@ -787,8 +775,9 @@ html[data-theme="night"] {
       background-color: transparent;
       overflow: hidden;
       overscroll-behavior: contain;
-      transition-property: background-color, backdrop-filter, display, overlay;
-      transition-duration: 0.3s;
+      /* 纯底色淡入，避免全屏 backdrop-filter 逐帧重绘导致闪屏 */
+      transition-property: background-color, display, overlay;
+      transition-duration: 0.28s;
       transition-behavior: allow-discrete;
     }
   }
@@ -812,77 +801,10 @@ html[data-theme="night"] {
 
     &::backdrop {
       background-color: var(--backdrop);
-      backdrop-filter: blur(6px);
-
-      @starting-style {
-        background-color: transparent;
-        backdrop-filter: blur(0);
-      }
-    }
-  }
-
-  /* 取笺精读专用：纯 GPU 合成的抽出与放回（避免全屏 backdrop-filter 逐帧重绘闪烁） */
-  dialog.modal.modal-draw {
-    transition-property: opacity, translate, scale, rotate, display, overlay;
-    transition-duration: 0.36s;
-    transition-timing-function: cubic-bezier(0.32, 0.04, 0.2, 1);
-
-    @media (prefers-reduced-motion: no-preference) {
-      translate: 0 3.75rem;
-      scale: 0.95;
-      rotate: -1.1deg;
-    }
-
-    &::backdrop {
-      backdrop-filter: none;
-      transition-property: background-color, display, overlay;
-      transition-duration: 0.36s;
-    }
-  }
-
-  dialog.modal.modal-draw[open]:where(:not([data-closing])) {
-    transition-duration: 0.48s;
-    transition-timing-function: cubic-bezier(0.19, 1, 0.22, 1);
-
-    @media (prefers-reduced-motion: no-preference) {
-      translate: 0 0;
-      scale: 1;
-      rotate: 0deg;
-
-      @starting-style {
-        translate: 0 3.75rem;
-        scale: 0.95;
-        rotate: -1.1deg;
-      }
-    }
-
-    &::backdrop {
-      background-color: var(--backdrop);
-      backdrop-filter: none;
 
       @starting-style {
         background-color: transparent;
       }
-    }
-  }
-
-  /* 精读弹层内切换上下封时的轻柔换笺 */
-  @keyframes letter-draw-swap {
-    from {
-      opacity: 0;
-      translate: 0 14px;
-    }
-    to {
-      opacity: 1;
-      translate: 0 0;
-    }
-  }
-  .letter-draw-swap {
-    animation: letter-draw-swap 0.36s var(--ease-paper) both;
-  }
-  @media (prefers-reduced-motion: reduce) {
-    .letter-draw-swap {
-      animation: none;
     }
   }
 
@@ -901,467 +823,6 @@ html[data-theme="night"] {
     pointer-events: none;
     z-index: 70;
   }
-
-  /* ── 古画手卷：置卷入案 · 滚轮解绦 · 双轴分展 · 卷收换卷 ── */
-  .handscroll-ceremony {
-    position: relative;
-    width: 100%;
-    overflow: hidden;
-  }
-
-  /* 统一物理装配层：整卷、包首、动态右轴与朱砂丝绦同频倾斜、起落与展开 */
-  .handscroll-assembly {
-    position: relative;
-    width: 100%;
-    transform-origin: 50% 50%;
-    will-change: transform, opacity, filter;
-  }
-
-  /* 画卷右缘裁剪框：双轴分展时紧贴动态右轴左侧裁出画心，全开后解除裁剪 */
-  .handscroll-stage-clip {
-    position: relative;
-    width: 100%;
-    will-change: clip-path;
-  }
-
-  /* 锦绫包首封面：合卷时严丝合缝夹在左右两根紫檀玉轴之间，展卷伊始渐隐露出引首 */
-  .scroll-cover-panel {
-    position: absolute;
-    top: 34px;
-    bottom: 36px;
-    left: 0;
-    z-index: 12;
-    width: 88px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    border-block: 12px solid color-mix(in oklab, var(--color-kraft) 72%, #3a2a1c);
-    background: linear-gradient(
-      90deg,
-      color-mix(in oklab, var(--color-kraft) 68%, #2c1e14) 0%,
-      color-mix(in oklab, var(--color-paper-deep) 92%, var(--color-kraft)) 28%,
-      var(--color-paper-soft) 50%,
-      color-mix(in oklab, var(--color-paper-deep) 88%, var(--color-kraft)) 76%,
-      color-mix(in oklab, var(--color-kraft) 62%, #241810) 100%
-    );
-    box-shadow:
-      inset 0 2px 0 color-mix(in oklab, var(--color-seal) 30%, var(--color-rule)),
-      inset 0 -2px 0 color-mix(in oklab, var(--color-seal) 30%, var(--color-rule)),
-      0 26px 40px -16px rgba(24, 16, 10, 0.42);
-    will-change: transform, opacity;
-  }
-  .scroll-cover-panel[data-open="true"] {
-    pointer-events: none;
-  }
-
-  /* 卷面上的宣纸题签 */
-  .closed-scroll-tag {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 0.45rem;
-    padding: 0.95rem 0.55rem;
-    background-color: var(--color-paper);
-    border: 1px solid color-mix(in oklab, var(--color-ink) 32%, transparent);
-    box-shadow:
-      inset 0 0 0 2px var(--color-paper),
-      inset 0 0 0 3px color-mix(in oklab, var(--color-ink) 14%, transparent),
-      0 2px 6px rgba(0, 0, 0, 0.14);
-  }
-
-  /* 展卷动态右轴：合卷时紧靠包首右侧，随滚轮一路向右滚出屏幕之外 */
-  .dynamic-right-roller {
-    position: absolute;
-    top: 34px;
-    bottom: 36px;
-    left: 0;
-    z-index: 14;
-    display: flex;
-    align-items: stretch;
-    pointer-events: none;
-    will-change: transform, opacity;
-  }
-
-  /* 合卷时的案头轻提示（解绦后自动淡出） */
-  .closed-scroll-hint {
-    position: absolute;
-    left: 50%;
-    bottom: 4px;
-    transform: translateX(-50%);
-    z-index: 16;
-    white-space: nowrap;
-    pointer-events: none;
-    will-change: opacity, transform;
-  }
-
-  /* 合卷态两侧的直达换卷按钮（展开后自动淡出，让位于两端画轴外侧的卷签） */
-  .closed-vol-nav {
-    position: absolute;
-    top: 50%;
-    z-index: 24;
-    transform: translateY(-50%);
-    will-change: opacity, transform;
-  }
-  .closed-vol-nav--prev {
-    left: max(1.25rem, calc(50% - min(340px, 42vw)));
-  }
-  .closed-vol-nav--next {
-    right: max(1.25rem, calc(50% - min(340px, 42vw)));
-  }
-  .closed-vol-nav[data-hidden="true"] {
-    pointer-events: none;
-  }
-  .handscroll-ceremony[data-phase="closing"] .closed-vol-nav,
-  .handscroll-ceremony[data-phase="placing"] .closed-vol-nav {
-    pointer-events: none;
-  }
-
-  /* 素丝丝绦与结扣层（随滚轮解结并分别向左右扯开） */
-  .silk-rig {
-    position: absolute;
-    inset: 0;
-    z-index: 22;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    pointer-events: none;
-    overflow: hidden;
-  }
-  .silk-cord {
-    position: absolute;
-    top: 50%;
-    height: 110px;
-    width: min(46vw, 560px);
-    overflow: visible;
-    will-change: transform, opacity;
-    filter: drop-shadow(0 3px 5px var(--silk-shadow));
-  }
-  .silk-cord--left {
-    right: 50%;
-    transform-origin: right center;
-  }
-  .silk-cord--right {
-    left: 50%;
-    transform-origin: left center;
-  }
-  .silk-knot {
-    position: relative;
-    z-index: 2;
-    width: 46px;
-    height: 46px;
-    will-change: transform, opacity;
-    filter: drop-shadow(0 3px 6px var(--silk-shadow));
-  }
-
-  /* 横向平移舞台：上下留足精雕轴头突出余量，由页面纵滚或鼠标拖拽平滑驱动 translate3d */
-  .handscroll-track {
-    position: relative;
-    display: flex;
-    overflow: hidden;
-    padding-block: 34px 36px;
-    cursor: grab;
-  }
-  .handscroll-track[data-dragging="true"] {
-    cursor: grabbing;
-    user-select: none;
-  }
-
-  /* 实体画卷整体：[上一卷] + [左精雕画轴] + [宣纸画心] + [右精雕画轴] + [下一卷] */
-  .handscroll-sheet {
-    display: inline-flex;
-    align-items: stretch;
-    flex: 0 0 auto;
-    padding-inline: max(1.25rem, calc((100vw - 1180px) / 2 + 1.5rem));
-    will-change: transform;
-  }
-  @media (min-width: 768px) {
-    .handscroll-sheet {
-      padding-inline: max(2.5rem, calc((100vw - 1180px) / 2 + 2.5rem));
-    }
-  }
-
-  /* 画轴外侧的「上一卷 / 下一卷」卷签按钮 */
-  .handscroll-vol {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 0.75rem;
-    flex: 0 0 auto;
-    width: clamp(60px, 6vw, 78px);
-    padding: 1.25rem 0.5rem;
-  }
-  .handscroll-vol--prev {
-    margin-inline-end: clamp(0.9rem, 2vw, 1.75rem);
-  }
-  .handscroll-vol--next {
-    margin-inline-start: clamp(0.9rem, 2vw, 1.75rem);
-  }
-
-  /* ── 重制精雕画轴：紫檀轴杆 + 束腰铜箍 + 羊脂玉轴头 + 卷纸包首 ── */
-  .scroll-roller {
-    position: relative;
-    z-index: 6;
-    display: flex;
-    align-items: stretch;
-    flex: 0 0 auto;
-  }
-
-  /* 紫檀主轴杆：逼真圆柱受光弧面 + 上下镶嵌双线古铜箍 */
-  .scroll-roller__shaft {
-    position: relative;
-    width: clamp(22px, 2vw, 28px);
-    margin-block: -12px;
-    border-radius: 4px;
-    background:
-      linear-gradient(
-        180deg,
-        rgba(255, 232, 196, 0.22) 0%,
-        transparent 4%,
-        transparent 96%,
-        rgba(0, 0, 0, 0.35) 100%
-      ),
-      linear-gradient(
-        90deg,
-        #1b100b 0%,
-        #3b2418 20%,
-        #65422f 40%,
-        #78513a 49%,
-        #4a2f20 68%,
-        #23150e 88%,
-        #120a06 100%
-      );
-    box-shadow:
-      0 18px 36px -14px rgba(18, 12, 8, 0.58),
-      inset 1px 0 0 rgba(255, 224, 184, 0.14),
-      inset -1px 0 0 rgba(0, 0, 0, 0.45);
-  }
-  html[data-theme="night"] .scroll-roller__shaft {
-    background:
-      linear-gradient(
-        180deg,
-        rgba(255, 220, 170, 0.14) 0%,
-        transparent 4%,
-        transparent 96%,
-        rgba(0, 0, 0, 0.5) 100%
-      ),
-      linear-gradient(
-        90deg,
-        #0b0807 0%,
-        #221914 22%,
-        #3c2d23 42%,
-        #4c3a2d 50%,
-        #291e18 70%,
-        #130e0b 90%,
-        #080605 100%
-      );
-  }
-
-  /* 轴杆上下内嵌的精细古铜/鎏金双环箍 */
-  .scroll-roller__band {
-    position: absolute;
-    left: -1px;
-    right: -1px;
-    height: 7px;
-    border-radius: 1px;
-    background: linear-gradient(
-      90deg,
-      #594225 0%,
-      #a8854e 24%,
-      #dfbe82 46%,
-      #f0d8a5 54%,
-      #9a7742 78%,
-      #463218 100%
-    );
-    box-shadow:
-      inset 0 1px 0 rgba(255, 248, 226, 0.5),
-      inset 0 -1px 0 rgba(48, 32, 12, 0.55),
-      0 1px 2px rgba(0, 0, 0, 0.35);
-  }
-  .scroll-roller__band--top {
-    top: 10px;
-  }
-  .scroll-roller__band--bottom {
-    bottom: 10px;
-  }
-
-  /* 上下车削羊脂玉/古象牙轴头：带束腰铜托与圆润玉顶 */
-  .scroll-roller__finial {
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 78%;
-    height: 18px;
-    background: linear-gradient(
-      90deg,
-      #9f9583 0%,
-      #d8d0bf 26%,
-      #f4efe2 48%,
-      #e6decb 64%,
-      #aba18f 86%,
-      #7c7363 100%
-    );
-    box-shadow:
-      0 3px 8px rgba(24, 18, 12, 0.3),
-      inset 0 1px 1px rgba(255, 255, 255, 0.65);
-  }
-  html[data-theme="night"] .scroll-roller__finial {
-    background: linear-gradient(
-      90deg,
-      #5d645e 0%,
-      #97a198 28%,
-      #c6d0c6 48%,
-      #9da79e 66%,
-      #636b64 88%,
-      #3d433e 100%
-    );
-  }
-  .scroll-roller__finial--top {
-    top: -17px;
-    border-radius: 9px 9px 2px 2px;
-    border-bottom: 2px solid #8a6938;
-  }
-  .scroll-roller__finial--bottom {
-    bottom: -17px;
-    border-radius: 2px 2px 9px 9px;
-    border-top: 2px solid #8a6938;
-  }
-
-  /* 紧贴轴杆内侧的锦绫包首卷边：模拟画心紧紧卷在木轴上的厚度 */
-  .scroll-roller__wrap {
-    width: 10px;
-    margin-block: 0;
-    background: linear-gradient(
-      90deg,
-      color-mix(in oklab, var(--color-kraft) 70%, #2a1d14) 0%,
-      var(--color-kraft) 55%,
-      var(--color-paper-deep) 100%
-    );
-    border-block: 12px solid color-mix(in oklab, var(--color-kraft) 65%, #3a2a1c);
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-rule) 50%, transparent);
-  }
-  .scroll-roller--right .scroll-roller__wrap {
-    background: linear-gradient(
-      270deg,
-      color-mix(in oklab, var(--color-kraft) 70%, #2a1d14) 0%,
-      var(--color-kraft) 55%,
-      var(--color-paper-deep) 100%
-    );
-  }
-
-  /* 连续宣纸画心：双线锦绫装裱边 + 上下留白，高度贴合 470px 舒展横幅信笺 */
-  .handscroll-paper {
-    position: relative;
-    display: inline-flex;
-    align-items: stretch;
-    gap: clamp(1.75rem, 3vw, 2.75rem);
-    padding-block: clamp(1.75rem, 3.6vh, 2.75rem);
-    padding-inline: clamp(1.75rem, 3.2vw, 2.75rem);
-    background-color: var(--color-paper-soft);
-    background-image: repeating-linear-gradient(
-      90deg,
-      color-mix(in oklab, var(--color-rule) 22%, transparent) 0 1px,
-      transparent 1px 48px
-    );
-    border-block: 12px solid color-mix(in oklab, var(--color-kraft) 86%, var(--color-paper-deep));
-    box-shadow:
-      inset 0 2px 0 color-mix(in oklab, var(--color-seal) 30%, var(--color-rule)),
-      inset 0 -2px 0 color-mix(in oklab, var(--color-seal) 30%, var(--color-rule)),
-      inset 0 5px 0 color-mix(in oklab, var(--color-paper) 75%, transparent),
-      inset 0 -5px 0 color-mix(in oklab, var(--color-paper) 75%, transparent),
-      inset 0 6px 0 color-mix(in oklab, var(--color-rule) 65%, transparent),
-      inset 0 -6px 0 color-mix(in oklab, var(--color-rule) 65%, transparent),
-      0 24px 52px -28px rgba(28, 25, 23, 0.36);
-  }
-
-  /* 贴近左右实体画轴的卷纸弧影（随轴一起移动） */
-  .handscroll-paper::before,
-  .handscroll-paper::after {
-    content: "";
-    position: absolute;
-    inset-block: 0;
-    z-index: 4;
-    width: 38px;
-    pointer-events: none;
-  }
-  .handscroll-paper::before {
-    left: 0;
-    background: linear-gradient(
-      90deg,
-      rgba(28, 22, 16, 0.16) 0%,
-      rgba(28, 22, 16, 0.05) 45%,
-      transparent 100%
-    );
-  }
-  .handscroll-paper::after {
-    right: 0;
-    background: linear-gradient(
-      270deg,
-      rgba(28, 22, 16, 0.16) 0%,
-      rgba(28, 22, 16, 0.05) 45%,
-      transparent 100%
-    );
-  }
-  html[data-theme="night"] .handscroll-paper::before {
-    background: linear-gradient(
-      90deg,
-      rgba(0, 0, 0, 0.48) 0%,
-      rgba(0, 0, 0, 0.16) 45%,
-      transparent 100%
-    );
-  }
-  html[data-theme="night"] .handscroll-paper::after {
-    background: linear-gradient(
-      270deg,
-      rgba(0, 0, 0, 0.48) 0%,
-      rgba(0, 0, 0, 0.16) 45%,
-      transparent 100%
-    );
-  }
-
-  /* 引首 & 尾跋：画卷首尾留白题签 */
-  .handscroll-endpiece {
-    flex: 0 0 clamp(150px, 16vw, 204px);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 1.15rem;
-    padding: 1.75rem 1.25rem;
-    border: 1px solid color-mix(in oklab, var(--color-rule) 60%, transparent);
-    background: color-mix(in oklab, var(--color-paper) 55%, transparent);
-  }
-
-  /* 铺在画卷上的单封信：定高 470px、加宽横幅比例，抽出精读时原位上提留影 */
-  .handscroll-card {
-    position: relative;
-    flex: 0 0 min(740px, 88vw);
-    width: min(740px, 88vw);
-    height: 470px;
-    transition:
-      transform 0.48s var(--ease-paper),
-      opacity 0.38s ease;
-  }
-  .handscroll-card[data-drawn="true"] {
-    transform: translate3d(0, -18px, 0) scale(0.985);
-    opacity: 0.26;
-  }
-
-  /* 长信内部极细滚动条 */
-  .handscroll-body {
-    scrollbar-width: thin;
-    scrollbar-color: color-mix(in oklab, var(--color-rule) 80%, transparent) transparent;
-    user-select: text;
-  }
-  .handscroll-body::-webkit-scrollbar {
-    width: 4px;
-  }
-  .handscroll-body::-webkit-scrollbar-thumb {
-    background: color-mix(in oklab, var(--color-rule) 80%, transparent);
-    border-radius: 999px;
-  }
 }
 
 /* ── 动 ───────────────────────────────────────────────────
@@ -1375,17 +836,15 @@ html[data-theme="night"] {
   }
 }
 
-/* 信笺落案：从容舒缓的展纸淡入与轻柔落位 */
+/* 信笺落案：仅以透明与纵向位移淡入，免去缩放结束后文字次像素抗锯齿跳闪 */
 @keyframes letter-enter {
   from {
     opacity: 0;
-    translate: 0 22px;
-    scale: 0.985;
+    translate: 0 14px;
   }
   to {
     opacity: 1;
     translate: 0 0;
-    scale: 1;
   }
 }
 
@@ -1543,7 +1002,7 @@ html[data-theme="night"] {
     animation-delay: var(--d, 0ms);
   }
   .letter-enter {
-    animation: letter-enter 0.78s var(--ease-paper) backwards;
+    animation: letter-enter 0.55s var(--ease-paper) backwards;
     animation-delay: var(--d, 0ms);
   }
   .fade-in {
@@ -1617,16 +1076,6 @@ html[data-theme="night"] {
       .scene-bamboo-b
     ) {
     animation-play-state: paused;
-  }
-
-  /* 滚动入画：跟着滚动条走，不靠脚本。
-     不支持的浏览器里内容本来就在，不会出现「等脚本才显形」的空白。 */
-  @supports ((animation-timeline: view()) and (animation-range: entry)) {
-    [data-reveal] {
-      animation: rise linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 14rem;
-    }
   }
 
   /* 信笺随指针微微起伏，像手边一张真的纸 */
@@ -2191,15 +1640,19 @@ html[data-theme="night"] .screen-open {
 
 /* ── 会动的纸：远景光晕、斜掠的光带、WebGL 纸场、暗角 ──── */
 
+/* 宣纸微粒噪点：纯透明叠层（免除全屏 mix-blend-mode 在合成层切换时引发的闪屏） */
 .grain::after {
   content: "";
   position: fixed;
   inset: 0;
   z-index: 60;
   pointer-events: none;
-  opacity: 0.4;
-  mix-blend-mode: multiply;
+  opacity: 0.34;
+  transform: translateZ(0);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.13'/%3E%3C/svg%3E");
+}
+html[data-theme="night"] .grain::after {
+  opacity: 0.2;
 }
 
 .scene {
@@ -2208,6 +1661,7 @@ html[data-theme="night"] .screen-open {
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
+  contain: layout style paint;
 }
 
 .scene-depth {
@@ -2335,6 +1789,7 @@ html[data-theme="night"] .screen-open {
   height: auto;
   color: var(--scene-bamboo);
   filter: blur(2.6px);
+  transform: translateZ(0);
   mask-image: radial-gradient(
     ellipse 82% 84% at 88% 12%,
     #000 18%,
@@ -2390,7 +1845,7 @@ html[data-theme="night"] .scene-bamboo {
     calc(var(--scroll-p, 0) * 14px),
     0
   );
-  transition: transform 0.25s ease-out;
+  will-change: transform;
 }
 
 .scene-mountain-mid {
@@ -2399,7 +1854,7 @@ html[data-theme="night"] .scene-bamboo {
     calc(var(--scroll-p, 0) * 8px),
     0
   );
-  transition: transform 0.25s ease-out;
+  will-change: transform;
 }
 
 .scene-mountain-near {
@@ -2408,7 +1863,7 @@ html[data-theme="night"] .scene-bamboo {
     0,
     0
   );
-  transition: transform 0.25s ease-out;
+  will-change: transform;
 }
 
 /* 持烛夜读 / 案头暖光：柔和跟随指针的纸面光晕 */
@@ -2422,9 +1877,10 @@ html[data-theme="night"] .scene-bamboo {
     transparent 70%
   );
   transition: opacity 0.9s ease-out;
+  contain: strict;
 }
 
-.scene[data-pointer="active"] .scene-cursor {
+.scene-cursor[data-pointer="active"] {
   opacity: 1;
 }
 
@@ -2491,34 +1947,13 @@ html[data-motion="still"] .scene-cursor {
   );
 }
 
-/* 页脚与三叠水墨远山重合：透明无边框，随滚动徐徐落于远山烟岚之上，如画卷题跋 */
+/* 页脚与三叠水墨远山重合：透明无边框，落于远山烟岚之上如画卷题跋 */
 .footer-on-mountain {
   background: linear-gradient(
     to top,
     color-mix(in oklab, var(--color-paper) 38%, transparent) 0%,
     transparent 68%
   );
-}
-
-@keyframes footer-onto-mountain {
-  from {
-    opacity: 0.12;
-    transform: translate3d(0, 2.4rem, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  @supports ((animation-timeline: view()) and (animation-range: entry)) {
-    .footer-colophon {
-      animation: footer-onto-mountain linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 85%;
-    }
-  }
 }
 
 /* 强制高对比模式：阴影与渐变会被系统抹掉，边界改用实线兜底 */

@@ -26,7 +26,7 @@ export function ComposeCard() {
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const tiltRef = useRef<HTMLDivElement | null>(null);
-  const [tracking, setTracking] = useState(false);
+  const tiltRafRef = useRef<number>(0);
 
   const count = [...body].length;
   const done = state.status === "ok" && state.at !== dismissedAt;
@@ -36,29 +36,43 @@ export function ComposeCard() {
     const timer = window.setTimeout(() => {
       prefetchClientTelemetry();
     }, 300);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      cancelAnimationFrame(tiltRafRef.current);
+    };
   }, []);
 
-  /** 指针位置换算成极小的仰俯角，像纸被手压出一点弧度 */
+  function handleTiltEnter(event: React.PointerEvent<HTMLDivElement>) {
+    if (event.pointerType !== "mouse") return;
+    tiltRef.current?.classList.add("is-tracking");
+  }
+
+  /** 指针位置换算成极小的仰俯角，像纸被手压出一点弧度（rAF 合帧，零状态重渲染） */
   function handleTilt(event: React.PointerEvent<HTMLDivElement>) {
     if (event.pointerType !== "mouse") return;
     const el = tiltRef.current;
     if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const px = (event.clientX - rect.left) / rect.width - 0.5;
-    const py = (event.clientY - rect.top) / rect.height - 0.5;
-    el.style.setProperty("--tilt-y", `${(px * 2.4).toFixed(2)}deg`);
-    el.style.setProperty("--tilt-x", `${(-py * 1.8).toFixed(2)}deg`);
-    if (!tracking) setTracking(true);
+    const { clientX, clientY } = event;
+    if (tiltRafRef.current) return;
+    tiltRafRef.current = requestAnimationFrame(() => {
+      tiltRafRef.current = 0;
+      const rect = el.getBoundingClientRect();
+      const px = (clientX - rect.left) / rect.width - 0.5;
+      const py = (clientY - rect.top) / rect.height - 0.5;
+      el.style.setProperty("--tilt-y", `${(px * 2.4).toFixed(2)}deg`);
+      el.style.setProperty("--tilt-x", `${(-py * 1.8).toFixed(2)}deg`);
+    });
   }
 
   function resetTilt() {
+    cancelAnimationFrame(tiltRafRef.current);
+    tiltRafRef.current = 0;
     const el = tiltRef.current;
     if (el) {
+      el.classList.remove("is-tracking");
       el.style.setProperty("--tilt-x", "0deg");
       el.style.setProperty("--tilt-y", "0deg");
     }
-    setTracking(false);
   }
 
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -117,7 +131,8 @@ export function ComposeCard() {
       {/* 指针掠过时，纸面随之轻轻仰俯 */}
       <div
         ref={tiltRef}
-        className={`tilt-card ${tracking ? "is-tracking" : ""}`}
+        className="tilt-card"
+        onPointerEnter={handleTiltEnter}
         onPointerMove={handleTilt}
         onPointerLeave={resetTilt}
       >

@@ -61,6 +61,7 @@ export function ScreenOpening() {
     const still = reduce.matches;
     const startedAt = performance.now();
 
+    let alive = true;
     let ready = false;
     let stampedLocal = false;
     let opening = false;
@@ -68,6 +69,7 @@ export function ScreenOpening() {
     let stampTimer = 0;
     let endTimer = 0;
     let maxTimer = 0;
+    let fontFallbackTimer = 0;
 
     // 开屏期间禁止滚轮、触控拖拽与方向/翻页键滚动页面
     const preventScroll = (e: Event) => {
@@ -126,7 +128,7 @@ export function ScreenOpening() {
     };
 
     const markReady = () => {
-      if (ready) return;
+      if (!alive || ready) return;
       ready = true;
       maybeStamp();
     };
@@ -180,7 +182,7 @@ export function ScreenOpening() {
           checkBothReady();
         });
       // 字体兜底，至多等 700ms
-      window.setTimeout(() => {
+      fontFallbackTimer = window.setTimeout(() => {
         fontsReady = true;
         checkBothReady();
       }, 700);
@@ -209,10 +211,12 @@ export function ScreenOpening() {
     window.addEventListener("keydown", onKey);
 
     return () => {
+      alive = false;
       window.clearTimeout(openTimer);
       window.clearTimeout(stampTimer);
       window.clearTimeout(endTimer);
       window.clearTimeout(maxTimer);
+      window.clearTimeout(fontFallbackTimer);
       unlock();
     };
   }, []);

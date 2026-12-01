@@ -501,7 +501,7 @@ function buildScene(THREE: Three, canvas: HTMLCanvasElement) {
   const onVisibility = () => {
     visible = !document.hidden;
     cancelAnimationFrame(raf);
-    if (visible) raf = requestAnimationFrame(loop);
+    if (visible && !isStill()) raf = requestAnimationFrame(loop);
   };
 
   const onPalette = () => {
@@ -546,18 +546,20 @@ function buildScene(THREE: Three, canvas: HTMLCanvasElement) {
 }
 
 export function PaperScene() {
-  const sceneRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const depthRef = useRef<HTMLDivElement | null>(null);
+  const mountainsRef = useRef<SVGSVGElement | null>(null);
+  const cursorRef = useRef<HTMLDivElement | null>(null);
 
   // 纸场 WebGL 只在首页跑：详情页、后台省下几百 KB 与每帧开销，但仍享有纯 CSS 的晴窗、竹影与远山。
   const pathname = usePathname();
   const enableScene = pathname === "/";
 
-  // 全站轻量级微互动：远山滚动手卷视差 + 持烛/案头微光跟随指针
+  // 全站轻量级微互动：远山滚动视差与指针微光分别定向写入目标节点，
+  // 避免在根 .scene 上写自定义属性引发整棵背景子树（含 blur 滤镜层）重算与重绘
   useEffect(() => {
-    const el = sceneRef.current;
-    if (!el) return;
+    const mountains = mountainsRef.current;
+    const cursor = cursorRef.current;
+    if (!mountains && !cursor) return;
 
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
     let scrollRaf = 0;
@@ -567,12 +569,13 @@ export function PaperScene() {
 
     const updateScroll = () => {
       scrollRaf = 0;
+      if (!mountains) return;
       const max = Math.max(
         1,
         document.documentElement.scrollHeight - window.innerHeight,
       );
       const p = Math.min(1, Math.max(0, window.scrollY / max));
-      el.style.setProperty("--scroll-p", p.toFixed(4));
+      mountains.style.setProperty("--scroll-p", p.toFixed(4));
     };
 
     const onScroll = () => {
@@ -580,23 +583,23 @@ export function PaperScene() {
     };
 
     const onPointerMove = (e: PointerEvent) => {
-      if (e.pointerType !== "mouse" || reduce.matches) return;
+      if (!cursor || e.pointerType !== "mouse" || reduce.matches) return;
       nextX = e.clientX;
       nextY = e.clientY;
       if (!pointerRaf) {
         pointerRaf = requestAnimationFrame(() => {
           pointerRaf = 0;
-          el.style.setProperty("--mx", `${nextX}px`);
-          el.style.setProperty("--my", `${nextY}px`);
-          if (el.getAttribute("data-pointer") !== "active") {
-            el.setAttribute("data-pointer", "active");
+          cursor.style.setProperty("--mx", `${nextX}px`);
+          cursor.style.setProperty("--my", `${nextY}px`);
+          if (cursor.getAttribute("data-pointer") !== "active") {
+            cursor.setAttribute("data-pointer", "active");
           }
         });
       }
     };
 
     const onPointerLeave = () => {
-      el.removeAttribute("data-pointer");
+      cursor?.removeAttribute("data-pointer");
     };
 
     updateScroll();
@@ -677,12 +680,12 @@ export function PaperScene() {
   }, [enableScene]);
 
   return (
-    <div ref={sceneRef} className="scene" aria-hidden="true">
+    <div className="scene" aria-hidden="true">
       {/* 1. 宣纸乌丝栏底纹 */}
       <div className="scene-ruling" />
 
       {/* 2. 远景水彩晕染与晴窗斜光 */}
-      <div ref={depthRef} className="scene-depth">
+      <div className="scene-depth">
         <div className="scene-wash scene-wash-a" />
         <div className="scene-wash scene-wash-b" />
         <div className="scene-bloom scene-bloom-a" />
@@ -756,6 +759,7 @@ export function PaperScene() {
 
       {/* 4. 远山淡墨：页面底缘三叠烟岚 */}
       <svg
+        ref={mountainsRef}
         className="scene-mountains"
         viewBox="0 0 1440 280"
         preserveAspectRatio="none"
@@ -801,7 +805,7 @@ export function PaperScene() {
       <div className="scene-sweep" />
 
       {/* 6. 持烛夜读 / 案头暖光 */}
-      <div className="scene-cursor" />
+      <div ref={cursorRef} className="scene-cursor" />
 
       {/* 7. WebGL 立体宣纸纸场 */}
       <canvas ref={canvasRef} className="scene-webgl" />

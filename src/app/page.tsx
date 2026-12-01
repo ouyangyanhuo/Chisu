@@ -3,7 +3,7 @@ import { ComposeCard } from "@/components/compose-card";
 import { LettersStream } from "@/components/letters-stream";
 import { SiteFooter } from "@/components/site-footer";
 import { ScreenOpening } from "@/components/screen-opening";
-import { Postmark } from "@/components/stamp-badge";
+import { PostageStamp, Postmark } from "@/components/stamp-badge";
 import { TextFontLoader } from "@/components/text-font-loader";
 import { getStats, listPublished } from "@/lib/store";
 
@@ -114,12 +114,42 @@ export default async function HomePage() {
           </div>
         </section>
 
-        {/* 读信区域：古画手卷（纵滚绑定展卷 + 分卷阅读） */}
-        <section id="letters" className="scroll-mt-4">
-          <div className="mx-auto max-w-[1180px] px-6 md:px-10">
-            <div className="border-t border-rule" />
+        {/* 读信区域 */}
+        <section
+          id="letters"
+          className="mx-auto max-w-[1180px] scroll-mt-20 px-6 md:px-10"
+        >
+          <div className="grid gap-10 border-t border-rule pt-14 lg:grid-cols-[180px_minmax(0,1fr)] lg:gap-16">
+            {/* 侧栏 */}
+            <aside className="self-start lg:sticky lg:top-24">
+              <div className="flex items-baseline gap-2">
+                <h2 className="font-song text-[28px] tracking-[0.08em] text-ink">
+                  来鸿
+                </h2>
+                <span className="font-mono text-[11px] text-ink-faint">
+                  / LETTERS
+                </span>
+              </div>
+
+              <p className="mt-3 font-kai text-[12.5px] leading-relaxed text-ink-faint">
+                随风而散者，不可胜数；
+                <br />
+                落于纸上者，皆可细读。
+              </p>
+
+              <div className="mt-7 hidden flex-col gap-5 lg:flex">
+                <PostageStamp theme="lantern" color="seal" price="80" />
+                <div className="sway flex h-11 w-11 items-center justify-center border border-seal/35 font-kai text-[16px] text-seal/80 shadow-2xs">
+                  笺
+                </div>
+              </div>
+            </aside>
+
+            {/* 信件流交互展示 */}
+            <div className="max-w-[720px] pb-32">
+              <LettersStream initialLetters={letters} total={total} />
+            </div>
           </div>
-          <LettersStream initialLetters={letters} total={total} />
         </section>
       </main>
 
