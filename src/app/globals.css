@@ -1110,17 +1110,16 @@ html[data-theme="night"] {
   --so-rail-t: 0.55rem;
   --so-rail-b: 0.7rem;
   --so-glow: rgba(255, 241, 212, 0.5);
-  --so-art-filter: grayscale(1) brightness(1.42) sepia(0.3) contrast(1.02);
-  --so-art-blend: multiply;
-  --so-art-opacity: 1;
+  --so-art-img: url("/screen/byobu-day.webp");
   --so-max-i: 3;
   --so-wing-delay: 880ms;
   --so-perspective: 2600px;
 
   position: fixed;
   inset: 0;
-  z-index: 50;
+  z-index: 65;
   overflow: hidden;
+  container-type: size;
   touch-action: none;
   cursor: pointer;
 
@@ -1134,7 +1133,7 @@ html[data-theme="night"] {
   animation: none;
 }
 
-/* 夜里这架屏是被灯照着的：墨色靠 soft-light 浮在暖绢上 */
+/* 夜里这架屏是被灯照着的：直接切换预烘焙夜色画心，零运行时滤镜与混合模式开销 */
 html[data-theme="night"] .screen-open {
   --so-lacquer: #0c0907;
   --so-face: #5b4933;
@@ -1144,9 +1143,7 @@ html[data-theme="night"] .screen-open {
   --so-text: #241a11;
   --so-text-faint: #56452e;
   --so-glow: rgba(255, 186, 112, 0.32);
-  --so-art-filter: grayscale(1) brightness(1.4) sepia(0.16) contrast(1.02);
-  --so-art-blend: multiply;
-  --so-art-opacity: 1;
+  --so-art-img: url("/screen/byobu-night.webp");
 }
 
 @keyframes so-failsafe {
@@ -1163,8 +1160,13 @@ html[data-theme="night"] .screen-open {
   }
 }
 
-/* 3D 透视收敛在独立舞台层内，避免折出的扇面穿插中缝题签 */
+/* 3D 透视收敛在独立舞台层内，避免折出的扇面穿插中缝题签；
+   利用 .screen-open 的 container-type: size 计算整幅画心按 cover 铺满的精确尺寸（原图比例 2200/1008 = 2.18254） */
 .screen-open__stage {
+  --so-art-h: calc(100cqh - var(--so-rail-t) - var(--so-rail-b));
+  --so-bg-w: max(100cqw, calc(var(--so-art-h) * 2.18254));
+  --so-bg-h: max(var(--so-art-h), calc(100cqw / 2.18254));
+
   position: absolute;
   inset: 0;
   isolation: isolate;
@@ -1189,7 +1191,6 @@ html[data-theme="night"] .screen-open {
   inset-block: 0;
   width: 50%;
   transform-style: preserve-3d;
-  will-change: transform;
 }
 .so-wing--l {
   left: 0;
@@ -1201,14 +1202,15 @@ html[data-theme="night"] .screen-open {
 
 /* 扇与扇是父子：子扇挂在父扇的铰链上，父扇一转，后面几扇跟着走 */
 .so-leaf {
+  --so-slice-idx: var(--slice);
+
   position: absolute;
   inset-block: 0;
   width: 100%;
   transform-origin: left center;
   transform-style: preserve-3d;
-  will-change: transform;
-  /* 一正一反的折角，加上一点厚度，叠起来才不打架 */
-  transform: translateZ(calc(var(--i) * 1.2px))
+  /* 一正一反的折角，加上足够余量避免移动端 16-bit 深度缓冲舍入引发 Z-fighting */
+  transform: translateZ(calc(var(--i) * 1.5px))
     rotateY(calc(var(--rel) * var(--so-dir, 1)));
 }
 .so-leaf[data-root] {
@@ -1230,75 +1232,43 @@ html[data-theme="night"] .screen-open {
   left: auto;
 }
 
-.so-panel {
-  position: absolute;
-  inset: 0;
-  transform-style: preserve-3d;
-}
-
-/* 画心：八扇各裁整幅的一竖条，同一张图、同一位移，拼起来严丝合缝。
-   isolation + contain: paint 将滤镜与正片叠底严格锁在单扇 2D 纹理内，
-   配合微距 Z 轴分离杜绝移动端 3D 折叠时的背面穿透与 Z-fighting 闪烁。 */
+/* 画心与漆框合一：单层纯 3D 平面直绘预烘焙画心，彻底移除子元素溢出裁剪、
+   运行时 filter 与 mix-blend-mode，杜绝移动端 3D 折叠时的纹理重绘与背面穿透闪烁 */
 .so-face {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  isolation: isolate;
-  contain: layout style paint;
-  background-color: var(--so-face);
-  transform: translateZ(0.6px);
-  -webkit-backface-visibility: hidden;
-  backface-visibility: hidden;
-}
-.so-art {
-  position: absolute;
-  top: var(--so-rail-t);
-  bottom: var(--so-rail-b);
-  left: calc(var(--slice) * -100%);
-  width: calc(var(--so-total) * 100%);
-  background-image: url("/screen/byobu.webp");
-  background-size: cover;
-  background-position: 50% 42%;
-  filter: var(--so-art-filter);
-  mix-blend-mode: var(--so-art-blend);
-  opacity: var(--so-art-opacity);
-  /* 图还没到时先露出绢色，图到了再“洇”上来 */
-  animation: so-art-in 0.7s var(--ease-paper) 0.1s both;
-}
-
-@keyframes so-art-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: var(--so-art-opacity);
-  }
-}
-
-/* 漆框：日式屏风一圈窄黑边，内里一丝金线 */
-.so-frame {
   position: absolute;
   inset: 0;
   border: 5px solid var(--so-lacquer);
   border-block-width: var(--so-rail-t) var(--so-rail-b);
+  background-color: var(--so-face);
+  background-image: var(--so-art-img);
+  background-repeat: no-repeat;
+  background-origin: border-box;
+  background-clip: padding-box;
+  background-size: var(--so-bg-w) var(--so-bg-h);
+  background-position:
+    calc(
+      (100cqw - var(--so-bg-w)) * 0.5 - var(--so-slice-idx) *
+        (100cqw / var(--so-total))
+    )
+    calc(var(--so-rail-t) + (var(--so-art-h) - var(--so-bg-h)) * 0.42);
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
-  pointer-events: none;
-  transform: translateZ(1.2px);
+  transform: translateZ(0.5px);
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
 }
-.so-frame::after {
+.so-face::after {
   content: "";
   position: absolute;
   inset: 0;
   border: 1px solid var(--so-gilt);
+  pointer-events: none;
 }
 
 /* 屏风背面：素绢一块，折起来时露的就是它 */
 .so-verso {
   position: absolute;
   inset: 0;
-  transform: rotateY(180deg) translateZ(0.6px);
+  transform: rotateY(180deg) translateZ(0.5px);
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
   background-color: var(--so-verso);
@@ -1316,6 +1286,7 @@ html[data-theme="night"] .screen-open {
 /* 窄屏上扇面只有四十几像素，边框再照桌面那么粗就成栅栏了 */
 @media (max-width: 640px) {
   .screen-open {
+    --so-total: 6;
     --so-rail-t: 0.3rem;
     --so-rail-b: 0.4rem;
     --so-max-i: 2;
@@ -1324,17 +1295,16 @@ html[data-theme="night"] .screen-open {
     --so-perspective: 1400px;
   }
   /* 窄屏六扇：每翼藏掉最里面一扇，画心按六扇重新裁 */
+  .so-leaf {
+    --so-slice-idx: var(--slicen);
+  }
   .so-leaf[data-root] {
     width: calc(100% / 3);
   }
   .so-leaf[data-last] {
     display: none;
   }
-  .so-art {
-    width: calc(6 * 100%);
-    left: calc(var(--slicen) * -100%);
-  }
-  .so-frame {
+  .so-face {
     border-inline-width: 2px;
   }
   .so-verso {
@@ -1556,11 +1526,11 @@ html[data-theme="night"] .screen-open {
 
 @keyframes so-fold {
   from {
-    transform: translateZ(calc(var(--i) * 1.2px))
+    transform: translateZ(calc(var(--i) * 1.5px))
       rotateY(calc(var(--rel) * var(--so-dir, 1)));
   }
   to {
-    transform: translateZ(calc(var(--i) * 1.2px))
+    transform: translateZ(calc(var(--i) * 1.5px))
       rotateY(calc(var(--fold) * var(--so-dir, 1)));
   }
 }

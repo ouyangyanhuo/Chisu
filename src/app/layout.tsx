@@ -48,6 +48,13 @@ const THEME_SCRIPT = `
     if (localStorage.getItem('qasys-motion') === 'still') {
       root.setAttribute('data-motion', 'still');
     }
+    var art = document.createElement('link');
+    art.rel = 'preload';
+    art.as = 'image';
+    art.type = 'image/webp';
+    art.fetchPriority = 'high';
+    art.href = tone === 'night' ? '/screen/byobu-night.webp' : '/screen/byobu-day.webp';
+    document.head.appendChild(art);
   } catch (e) {}
 })();
 `;
@@ -59,14 +66,7 @@ export default function RootLayout({
     <html lang="zh-CN" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
-        {/* 首屏关键渲染路径：核心画心与字阶预加载，消除 FOUT 与加载抖动 */}
-        <link
-          rel="preload"
-          href="/screen/byobu.webp"
-          as="image"
-          type="image/webp"
-          fetchPriority="high"
-        />
+        {/* 首屏关键渲染路径：核心字阶预加载，消除 FOUT 与加载抖动 */}
         <link
           rel="preload"
           href="/fonts/v1/ui-song.woff2"

@@ -165,12 +165,28 @@ export function ScreenOpening() {
       }
     };
 
+    const isNight = doc.getAttribute("data-theme") === "night";
     const img = new Image();
-    img.src = "/screen/byobu.webp";
+    img.src = isNight ? "/screen/byobu-night.webp" : "/screen/byobu-day.webp";
+    const markImgReady = () => {
+      if (typeof img.decode === "function") {
+        img
+          .decode()
+          .catch(() => undefined)
+          .finally(() => {
+            imgReady = true;
+            checkBothReady();
+          });
+      } else {
+        imgReady = true;
+        checkBothReady();
+      }
+    };
     if (img.complete) {
-      imgReady = true;
+      markImgReady();
     } else {
-      img.onload = img.onerror = () => {
+      img.onload = markImgReady;
+      img.onerror = () => {
         imgReady = true;
         checkBothReady();
       };
@@ -323,13 +339,8 @@ function Leaf({
         } as CSSProperties
       }
     >
-      <div className="so-panel">
-        <div className="so-face">
-          <span className="so-art" />
-        </div>
-        <span className="so-frame" />
-        <span className="so-verso" />
-      </div>
+      <div className="so-face" />
+      <div className="so-verso" />
       {!last && <Leaf side={side} slices={slices} index={index + 1} />}
     </div>
   );
